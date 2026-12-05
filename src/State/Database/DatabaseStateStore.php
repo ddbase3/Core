@@ -128,6 +128,36 @@ class DatabaseStateStore extends AbstractStateStore {
 		return (int)$this->db->affectedRows() > 0;
 	}
 
+	/**
+	 * Physically removes one bounded batch of expired state entries.
+	 * The expiry predicate is evaluated by the database in the DELETE itself,
+	 * so entries renewed before deletion and entries without a TTL are retained.
+	 * Oldest expirations are removed first. Values are never loaded into PHP.
+	 *
+	 * @param int $limit Maximum number of entries to delete; must be positive.
+	 * @return int Number of deleted entries, including zero for an empty batch.
+	 * @throws \InvalidArgumentException If the limit is not positive.
+	 * @throws \RuntimeException If the database is unavailable or deletion fails.
+	 */
+	public function deleteExpired(int $limit): int {
+		if ($limit < 1) {
+			throw new \InvalidArgumentException('Expiry cleanup requires a positive limit.');
+		}
+
+		$this->ensureReady();
+		$this->db->nonQuery(
+			"DELETE FROM `{$this->tableName}`
+			 WHERE `expires_at` IS NOT NULL AND `expires_at` <= NOW()
+			 ORDER BY `expires_at` ASC, `key` ASC
+			 LIMIT {$limit}"
+		);
+		if ($this->db->isError() || $this->db->affectedRows() < 0) {
+			throw new \RuntimeException('Failed to delete expired state entries.');
+		}
+
+		return $this->db->affectedRows();
+	}
+
 	public function setIfNotExists(string $key, mixed $value, ?int $ttlSeconds = null): bool {
 		$this->ensureReady();
 
@@ -182,12 +212,18 @@ class DatabaseStateStore extends AbstractStateStore {
 	private function ensureReady(): void {
 		// Always ensure connection (framework expects lazy connect).
 		$this->db->connect();
+		if (!$this->db->connected()) {
+			throw new \RuntimeException('State store database is not connected.');
+		}
 
 		if ($this->initialized) {
 			return;
 		}
 
 		$this->ensureTable();
+		if ($this->db->isError()) {
+			throw new \RuntimeException('Failed to initialize the state store table.');
+		}
 		$this->initialized = true;
 	}
 

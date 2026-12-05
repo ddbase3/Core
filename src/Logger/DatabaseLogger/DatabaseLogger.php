@@ -94,7 +94,7 @@ class DatabaseLogger extends AbstractLogger {
 
 		$order = $reverse ? "DESC" : "ASC";
 		$sql = sprintf(
-			"SELECT `timestamp`, level, log FROM %s ORDER BY id %s LIMIT %d",
+			"SELECT id, `timestamp`, level, log FROM %s ORDER BY id %s LIMIT %d",
 			$table,
 			$order,
 			$num
@@ -105,6 +105,7 @@ class DatabaseLogger extends AbstractLogger {
 		$logs = [];
 		foreach ($rows as $row) {
 			$logs[] = [
+				"id"        => (string)$row['id'],
 				"timestamp" => date("Y-m-d H:i:s", (int)$row['timestamp']),
 				"level"     => $row['level'],
 				"log"       => $row['log']

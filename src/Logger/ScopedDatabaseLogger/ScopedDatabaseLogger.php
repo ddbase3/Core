@@ -102,7 +102,7 @@ class ScopedDatabaseLogger extends AbstractLogger {
                 $order = $reverse ? "DESC" : "ASC";
 
                 $sql = sprintf(
-                        "SELECT `timestamp`, scope, level, log
+                        "SELECT id, `timestamp`, scope, level, log
                          FROM base3_log
                          WHERE scope = '%s'
                          ORDER BY id %s
@@ -118,6 +118,7 @@ class ScopedDatabaseLogger extends AbstractLogger {
                 $logs = [];
                 foreach ($rows as $row) {
                         $logs[] = [
+                                "id"        => (string)$row['id'],
                                 "timestamp" => (string)$row['timestamp'],
                                 "scope"     => (string)$row['scope'],
                                 "level"     => (string)$row['level'],
