@@ -7,3 +7,7 @@ The active host is responsible for determining personal-data purposes, lawful ba
 The database log readers include their existing row identity when returning a scoped tail. This exposes no additional message content, creates no new store and does not change retention or recipients. Consumers remain responsible for authorizing each retrieval.
 
 The database StateStore exposes bounded physical cleanup of expired entries through its existing table and TTL field. Only entries whose non-null expiry has elapsed according to database time are eligible; retained entries and values are not read by cleanup. Core does not schedule retention by itself. Actual deletion timing depends on the configured worker and backend; deletion of backup copies is not implied.
+
+## Fixed settings composition
+
+CorePlugin registers a lazy in-memory availability helper that consumes the optional static container parameter of definition names and availability decisions; Core does not register the parameter itself. This adds no persistent storage, credentials, personal data or external requests. The domain services enforce effective availability independently of the existing authorization checks.

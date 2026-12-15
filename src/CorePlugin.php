@@ -18,17 +18,25 @@
 
 namespace Base3\Core;
 
+use Base3\CoreFoundation\Settings\FixedSettingsDefinitionAvailability;
 use Base3\CoreFoundation\Api\IContainer;
 use Base3\CoreFoundation\Api\IPlugin;
 
-/** BASE3 default core runtime module. Bootstrap remains the composition owner. */
+/** BASE3 default core runtime module. Projects may override its defaults. */
 final class CorePlugin implements IPlugin {
 
-	public function __construct(IContainer $container) {}
+	public function __construct(private readonly IContainer $container) {}
 
 	public static function getName(): string {
 		return 'coreplugin';
 	}
 
-	public function init() {}
+	public function init() {
+		$this->container
+			->set(FixedSettingsDefinitionAvailability::class, fn($c) => new FixedSettingsDefinitionAvailability(
+				$c->has(FixedSettingsDefinitionAvailability::PARAMETER)
+					? $c->get(FixedSettingsDefinitionAvailability::PARAMETER)
+					: []
+			), IContainer::SHARED | IContainer::NOOVERWRITE);
+	}
 }
