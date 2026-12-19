@@ -11,3 +11,18 @@ The database StateStore exposes bounded physical cleanup of expired entries thro
 ## Fixed settings composition
 
 CorePlugin registers a lazy in-memory availability helper that consumes the optional static container parameter of definition names and availability decisions; Core does not register the parameter itself. This adds no persistent storage, credentials, personal data or external requests. The domain services enforce effective availability independently of the existing authorization checks.
+
+## Module lifecycle
+
+Core reads minimal durable technical lifecycle evidence before composition: module identifiers, versions, operation/disposition, migration provider identities, and non-personal descriptions of retained responsibilities. The standalone journal is stored in the configured private directories.data/module-lifecycle.json, separate from disposable caches; deployment writes replace it atomically, and shared/exclusive local locks in the same data directory serialize Bootstrap operations. The trusted lifecycle CLI waits for the existing lock before reading or mutating state; ordinary requests retain non-blocking admission. Lock acquisition introduces no additional data, store or recipient. No subject IDs, credentials, data samples or export payloads belong in the journal. No new external recipient or transfer is introduced. Retain the evidence while the installation exists or obligations remain; archive/remove it only with accountable deployment retirement and the applicable backup policy. Access is limited to the deployment/host process and authorized diagnostics. Disclosure of diagnosis is controlled by the existing diagnostic UI. The owner must verify individual removal and retention obligations. The journal and classmap are not a personal-data inventory or proof of legal compliance. See docs/module-lifecycle.md for limitations, protection and recovery. No live host, external-job or owner cleanup validation has been performed for this candidate.
+
+## Retired native BASE3 accounts (5.1.3)
+
+Native mode 3 is reserved for retained, anonymized account rows. Current
+identity, explicit user lookup, active user catalogs and login reject this mode.
+The historical data and role relations remain in the native database.
+The existing XRM SessionAuth binding stores the native account ID alongside
+the login and checks it at the next request; older unbound XRM sessions must
+sign in again. The existing selected accesscontrol validates native login
+candidates before retention. Other host compositions retain existing behavior.
+No new session store, recipient or retention period is introduced.

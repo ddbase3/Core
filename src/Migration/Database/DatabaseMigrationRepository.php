@@ -82,6 +82,15 @@ final class DatabaseMigrationRepository {
 		$this->assertNoError('Could not store migration state.');
 	}
 
+	/** Delete only history for verified removed providers, under the runner's lock. */
+	public function forgetProviders(array $providers): void {
+		if (!$providers) return;
+		$this->ensureReady();
+		$this->database->nonQuery("DELETE FROM `base3_migrations` WHERE `provider` IN (" .
+			implode(', ', array_map(fn(string $provider) => $this->quote($provider), $providers)) . ")");
+		$this->assertNoError('Could not reset removed provider history.');
+	}
+
 	private function ensureTable(): void {
 		$this->database->nonQuery(
 			"CREATE TABLE IF NOT EXISTS `base3_migrations` (

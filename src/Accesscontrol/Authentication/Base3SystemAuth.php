@@ -19,6 +19,7 @@
 namespace Base3\Core\Accesscontrol\Authentication;
 
 use Base3\Core\ServiceLocator;
+use Base3\Core\Usermanager\Base3System\Base3SystemUsermanager;
 use Base3\CoreFoundation\Accesscontrol\AbstractAuth;
 use Base3\CoreFoundation\Api\ICheck;
 
@@ -60,7 +61,7 @@ class Base3SystemAuth extends AbstractAuth implements ICheck {
 			FROM `base3system_sysuser`
 			WHERE `name` = '" . $this->database->escape($username) . "' AND `password` = '" . md5($password) . "' LIMIT 1";
 		$row = $this->database->singleQuery($sql);
-		if ($row == null) return null;
+		if ($row == null || (int)$row['mode'] === Base3SystemUsermanager::MODE_ANONYMIZED) return null;
 
 		// The existing local switch-user behavior must never apply to remote credentials.
 		if ($credentials === null && isset($_REQUEST["switchuser"]) && $row["mode"] == 2) {

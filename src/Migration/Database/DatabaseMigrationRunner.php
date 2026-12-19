@@ -23,7 +23,7 @@ use Base3\CoreFoundation\Database\Api\IDatabase;
 use Base3\CoreFoundation\Migration\Api\IDatabaseMigration;
 use Base3\CoreFoundation\Migration\Api\IDatabaseMigrationProvider;
 use Base3\CoreFoundation\Migration\Api\ILegacyDatabaseMigration;
-use Base3\CoreFoundation\Migration\Api\IMigrationRunner;
+use Base3\CoreFoundation\Migration\Api\IModuleMigrationRunner;
 use Base3\CoreFoundation\Migration\Exception\MigrationException;
 use ReflectionClass;
 use Throwable;
@@ -31,7 +31,7 @@ use Throwable;
 /**
  * Runs database migrations provided by active migration providers.
  */
-final class DatabaseMigrationRunner implements IMigrationRunner {
+final class DatabaseMigrationRunner implements IModuleMigrationRunner {
 
 	private const LOCK_NAME = 'database_migrations';
 
@@ -50,10 +50,18 @@ final class DatabaseMigrationRunner implements IMigrationRunner {
 	}
 
 	public function migrate(): void {
+		$this->run($this->failIfLockBusy);
+	}
+
+	public function migrateVerified(): void {
+		$this->run(true);
+	}
+
+	private function run(bool $failIfLockBusy): void {
 		$this->repository->ensureReady();
 
 		if (!$this->lock->acquire(self::LOCK_NAME)) {
-			if ($this->failIfLockBusy) {
+			if ($failIfLockBusy) {
 				throw new MigrationException('Database migrations are already running.');
 			}
 
@@ -61,15 +69,63 @@ final class DatabaseMigrationRunner implements IMigrationRunner {
 		}
 
 		try {
-			$this->runActiveProviders();
+			$this->runActiveProviders($failIfLockBusy);
 		} finally {
-			$this->releaseLock();
+			if ($failIfLockBusy) $this->forceReleaseLock();
+			else $this->releaseLock();
 		}
 	}
 
-	private function runActiveProviders(): void {
-		$providers = $this->classMap->getInstancesByInterface(IDatabaseMigrationProvider::class);
-		usort($providers, fn($a, $b) => strcmp($a::getName(), $b::getName()));
+	public function forgetRemovedProviders(string $module, array $providers): void {
+		if (!$providers) return;
+		$owned = [];
+		foreach ($this->classMap->getInstancesByAppInterface($module, IDatabaseMigrationProvider::class, true) as $provider) {
+			if (!$provider instanceof IDatabaseMigrationProvider) throw new MigrationException('Unresolvable migration provider.');
+			$owned[] = $provider::getName();
+		}
+		$all = [];
+		foreach ($this->classMap->getInstancesByInterface(IDatabaseMigrationProvider::class) as $provider) {
+			if (!$provider instanceof IDatabaseMigrationProvider) throw new MigrationException('Unresolvable migration provider.');
+			$all[] = $provider::getName();
+		}
+		foreach ($providers as $name) {
+			if (!in_array($name, $owned, true) || count(array_keys($all, $name, true)) !== 1) {
+				throw new MigrationException('Migration history is not uniquely owned by the selected module.');
+			}
+		}
+		$this->repository->ensureReady();
+		if (!$this->lock->acquire(self::LOCK_NAME)) throw new MigrationException('Database migrations are already running.');
+		try {
+			$this->repository->forgetProviders($providers);
+		} finally {
+			$this->forceReleaseLock();
+		}
+	}
+
+	private function forceReleaseLock(): void {
+		$this->lock->release(self::LOCK_NAME);
+	}
+
+	private function runActiveProviders(bool $strict): void {
+		$providers = [];
+		if (!$strict) {
+			$providers = $this->classMap->getInstancesByInterface(IDatabaseMigrationProvider::class);
+			usort($providers, fn($a, $b) => strcmp($a::getName(), $b::getName()));
+		} else foreach ($this->classMap->getApps() as $module) {
+			$owned = $this->classMap->getInstancesByAppInterface($module, IDatabaseMigrationProvider::class, true);
+			foreach ($owned as $provider) {
+				if (!$provider instanceof IDatabaseMigrationProvider && $strict) throw new MigrationException('Unresolvable migration provider in ' . $module);
+			}
+			$owned = array_values(array_filter($owned, fn($provider) => $provider instanceof IDatabaseMigrationProvider));
+			usort($owned, fn($a, $b) => strcmp($a::getName(), $b::getName()));
+			array_push($providers, ...$owned);
+		}
+		$names = [];
+		foreach ($providers as $provider) {
+			$name = $provider::getName();
+			if (isset($names[$name])) throw new MigrationException('Duplicate migration provider ID: ' . $name);
+			$names[$name] = true;
+		}
 
 		foreach ($providers as $provider) {
 			if (!$provider instanceof IDatabaseMigrationProvider) {

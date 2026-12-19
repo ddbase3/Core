@@ -29,7 +29,12 @@ class SelectedAccesscontrol implements IAccesscontrol, ICheck {
 	private mixed $userid = null;
 	private bool $authenticated = false;
 
-	public function __construct(array $authentications) {
+	/**
+	 * @param array $authentications Existing authentication participants.
+	 * @param \Closure|null $validateIdentity Optional host-owned validation of the
+	 * selected identity before it is retained or exposed to the request.
+	 */
+	public function __construct(array $authentications, private readonly ?\Closure $validateIdentity = null) {
 		$this->authenticationClosures = $authentications;
 	}
 
@@ -72,6 +77,11 @@ class SelectedAccesscontrol implements IAccesscontrol, ICheck {
 			$userid = $auth->login();
 			if ($userid !== null) $this->userid = $userid;
 			if ($verbose) echo "&bullet; user: " . ($userid ?? "null") . "<br />";
+		}
+
+		if ($this->userid !== null && $this->validateIdentity !== null
+			&& !($this->validateIdentity)($this->userid)) {
+			$this->userid = null;
 		}
 
 		if ($verbose) echo "=================================<br />KEEP<br />";

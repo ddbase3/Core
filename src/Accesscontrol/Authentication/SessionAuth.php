@@ -24,7 +24,12 @@ use Base3\CoreFoundation\Session\Api\ISession;
 
 class SessionAuth extends AbstractAuth implements ICheck {
 
-	public function __construct(private ISession $session) {}
+	/**
+	 * @param ISession $session Existing host session.
+	 * @param \Closure|null $nativeId Resolves an active native login to its stable ID
+	 * when the host uses native accounts; null preserves non-native host sessions.
+	 */
+	public function __construct(private ISession $session, private readonly ?\Closure $nativeId = null) {}
 
 	// Implementation of IBase
 
@@ -38,12 +43,28 @@ class SessionAuth extends AbstractAuth implements ICheck {
 		if ($credentials !== null) return null;
 		if (!isset($_SESSION["authentication"]) || !isset($_SESSION["authentication"]["userid"])) return null;
 		$userid = $_SESSION["authentication"]["userid"];
+		if ($this->nativeId !== null) {
+			$id = is_string($userid) ? ($this->nativeId)($userid) : null;
+			if ($id === null || (string)$id !== (string)($_SESSION['authentication']['native_id'] ?? '')) {
+				unset($_SESSION['authentication']);
+				return null;
+			}
+		}
 		if ($this->verbose) echo "User " . $userid . " loaded<br />";
 		return $userid;
 	}
 
 	public function keep($userid) {
 		if ($userid == null) return;
+		if ($this->nativeId !== null) {
+			$id = is_string($userid) ? ($this->nativeId)($userid) : null;
+			if ($id === null) {
+				unset($_SESSION['authentication']);
+				return;
+			}
+			$_SESSION['authentication'] = ['userid' => $userid, 'native_id' => (string)$id];
+			return;
+		}
 		if (isset($_SESSION["authentication"]))
 			$_SESSION["authentication"]["userid"] = $userid;
 		else

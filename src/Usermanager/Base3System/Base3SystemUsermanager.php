@@ -28,6 +28,9 @@ use Base3\CoreFoundation\Api\ICheck;
 
 class Base3SystemUsermanager implements IUsermanager, ICheck {
 
+	/** Retired native account; its row and all references remain intact. */
+	public const MODE_ANONYMIZED = 3;
+
 	private $servicelocator;
 	private $database;
 	private $accesscontrol;
@@ -79,12 +82,8 @@ class Base3SystemUsermanager implements IUsermanager, ICheck {
 		if (!is_numeric($id) || (int)$id <= 0) return null;
 
 		$userId = (int)$id;
-		if ($this->user instanceof User && (int)$this->user->id === $userId) {
-			return $this->user;
-		}
-
 		$row = $this->getUserRowById($userId);
-		if ($row == null) return null;
+		if ($row == null || (int)$row['mode'] === self::MODE_ANONYMIZED) return null;
 
 		return $this->createUserFromRow($row);
 	}
@@ -107,6 +106,16 @@ class Base3SystemUsermanager implements IUsermanager, ICheck {
 		$user->groups = $this->getGroupsForUserId($id);
 		$user->permissions = $this->getPermissionsForRoles($user->roles);
 		return $user;
+	}
+
+	/**
+	 * Resolve an active native login without consulting the current authentication.
+	 * @param string $login Exact authenticated login key, never a numeric ID.
+	 * @return int|null Active native account ID; null for absent or retired accounts.
+	 */
+	public function getActiveNativeIdForLogin(string $login): ?int {
+		if ($login === '' || $login === 'internal') return null;
+		return $this->resolveUserId($login, true);
 	}
 
 	public function getGroups() {
@@ -218,7 +227,7 @@ class Base3SystemUsermanager implements IUsermanager, ICheck {
 		$sql = "SELECT u.`id`, u.`name` AS `userid`, u.`fullname`, u.`email`, u.`mode`, l.`short` AS `lang`
 			FROM `base3system_sysuser` u
 			INNER JOIN `base3system_syslang` l ON u.`lang_id` = l.`id`
-			WHERE u.`id` != 1
+			WHERE u.`id` != 1 AND u.`mode` <> " . self::MODE_ANONYMIZED . "
 			ORDER BY u.`fullname`";
 		$rows = $this->database->multiQuery($sql);
 
@@ -258,7 +267,7 @@ class Base3SystemUsermanager implements IUsermanager, ICheck {
 		$sql = "SELECT u.`id`, u.`name` AS `userid`, u.`fullname`, u.`email`, l.`short` AS `lang`
 			FROM `base3system_sysuser` u
 			INNER JOIN `base3system_syslang` l ON u.`lang_id` = l.`id`
-			WHERE u.`id` != 1
+			WHERE u.`id` != 1 AND u.`mode` <> " . self::MODE_ANONYMIZED . "
 			  AND (" . implode(' OR ', $where) . ")
 			ORDER BY u.`fullname`, u.`id`
 			LIMIT " . $limit . " OFFSET " . $offset;
@@ -488,7 +497,8 @@ class Base3SystemUsermanager implements IUsermanager, ICheck {
 		$sql = "SELECT u.`id`, u.`name` AS `userid`, u.`fullname`, u.`email`, u.`mode`, l.`short` AS `lang`
 			FROM `base3system_sysuser` u
 			INNER JOIN `base3system_syslang` l ON u.`lang_id` = l.`id`
-			WHERE u.`name` = '" . $this->database->escape((string)$userid) . "'";
+			WHERE u.`name` = '" . $this->database->escape((string)$userid) . "'
+			  AND u.`mode` <> " . self::MODE_ANONYMIZED;
 
 		$this->userrow = $this->database->singleQuery($sql);
 
@@ -580,12 +590,13 @@ class Base3SystemUsermanager implements IUsermanager, ICheck {
 		$this->database->connect();
 
 		if (is_numeric($userid) && !$exactLogin) {
-			$sql = "SELECT `id` FROM `base3system_sysuser` WHERE `id` = " . (int)$userid;
+			$sql = "SELECT `id` FROM `base3system_sysuser` WHERE `id` = " . (int)$userid . " AND `mode` <> " . self::MODE_ANONYMIZED;
 		} else {
-			$sql = "SELECT `id` FROM `base3system_sysuser` WHERE `name` = '" . $this->database->escape((string)$userid) . "'";
+			$sql = "SELECT `id`, `name` FROM `base3system_sysuser` WHERE `name` = '" . $this->database->escape((string)$userid) . "' AND `mode` <> " . self::MODE_ANONYMIZED;
 		}
 
 		$row = $this->database->singleQuery($sql);
+		if ($exactLogin && ($row['name'] ?? null) !== $userid) return null;
 		return $row && isset($row["id"]) ? (int)$row["id"] : null;
 	}
 
