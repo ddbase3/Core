@@ -19,3 +19,7 @@ The existing `DatabaseLogger` and `ScopedDatabaseLogger` expose the database rec
 ## Controlled module lifecycle
 
 See [module lifecycle](docs/module-lifecycle.md) for deployment operations, ownership, prerequisites, recovery and verification. IPlugin initialization remains composition only.
+
+## ClassMap interface discovery
+
+`IClassMap::getInterfaces()` lists unique interface names in the existing scan scope, including declarations without implementations. `getClassesByInterface()` returns indexed concrete class names without constructing instances. Neither method resolves container assignments. Existing module selection and Composer scope remain unchanged. Refresh the classmap with `generate(true)` after source changes. The XRM cache identity is advanced for the extended index.

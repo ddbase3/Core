@@ -61,7 +61,7 @@ class PluginClassMap extends AbstractClassMap {
 		$plugins = [];
 		foreach ($this->getMap() as $app => $appdata) {
 			if (!isset($appdata['interface'])) continue;
-			if (array_key_exists(IPlugin::class, $appdata['interface'])) $plugins[] = $app;
+			if (!empty($appdata['interface'][IPlugin::class])) $plugins[] = $app;
 		}
 		return $plugins;
 	}

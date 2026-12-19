@@ -26,3 +26,7 @@ the login and checks it at the next request; older unbound XRM sessions must
 sign in again. The existing selected accesscontrol validates native login
 candidates before retention. Other host compositions retain existing behavior.
 No new session store, recipient or retention period is introduced.
+
+## ClassMap interface discovery
+
+The existing local classmap cache additionally contains technical interface names without implementations. No PHPDoc, user data, credentials, new storage or external recipients are introduced. Existing cache access, retention and deletion rules remain applicable.
