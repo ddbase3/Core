@@ -113,24 +113,7 @@ class DelegateWorker implements IWorker, ICheck {
 	// Private methods
 
 	private function createPolicy(array $definition): ?IJobExecutionPolicy {
-		$name = $definition['policy'] ?? null;
-		if (!is_scalar($name) || trim((string)$name) === '') {
-			return null;
-		}
-
-		$policy = $this->classmap->getInstanceByInterfaceName(
-			IJobExecutionPolicy::class,
-			(string)$name
-		);
-
-		if (!$policy instanceof IJobExecutionPolicy) {
-			return null;
-		}
-
-		$data = $definition['data'] ?? array();
-		$policy->setData(is_array($data) ? $data : array());
-
-		return $policy;
+		return (new \Base3\CoreFoundation\Worker\Policy\JobExecutionPolicyResolver($this->classmap))->resolve($definition);
 	}
 
 	private function checkCron($job) {

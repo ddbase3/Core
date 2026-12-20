@@ -68,6 +68,7 @@ class Base3SystemUsermanager implements IUsermanager, ICheck {
 			if ($row == null) return null;
 
 			$this->user = $this->createUserFromRow($row, $this->getRoles());
+			$this->user->groups = $this->getGroups();
 		}
 
 
@@ -85,7 +86,9 @@ class Base3SystemUsermanager implements IUsermanager, ICheck {
 		$row = $this->getUserRowById($userId);
 		if ($row == null || (int)$row['mode'] === self::MODE_ANONYMIZED) return null;
 
-		return $this->createUserFromRow($row);
+		$user = $this->createUserFromRow($row);
+		$user->groups = $this->getGroupsForUserId($userId);
+		return $user;
 	}
 
 	/**
@@ -103,7 +106,6 @@ class Base3SystemUsermanager implements IUsermanager, ICheck {
 		if (!$id || $id <= 1) return null;
 		$user = $this->getUserById($id);
 		if ($user === null) return null;
-		$user->groups = $this->getGroupsForUserId($id);
 		$user->permissions = $this->getPermissionsForRoles($user->roles);
 		return $user;
 	}

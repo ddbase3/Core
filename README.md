@@ -23,3 +23,7 @@ See [module lifecycle](docs/module-lifecycle.md) for deployment operations, owne
 ## ClassMap interface discovery
 
 `IClassMap::getInterfaces()` lists unique interface names in the existing scan scope, including declarations without implementations. `getClassesByInterface()` returns indexed concrete class names without constructing instances. Neither method resolves container assignments. Existing module selection and Composer scope remain unchanged. Refresh the classmap with `generate(true)` after source changes. The XRM cache identity is advanced for the extended index.
+
+## Calendar execution policies
+
+See [Calendar execution policies](docs/calendar-job-policies.md) for weekly, monthly (including quarterly), and yearly recurrence through the existing job execution policy API.

@@ -63,6 +63,7 @@ class DatabaseStateStore extends AbstractStateStore {
 			 LIMIT 1"
 		);
 
+		if ($this->db->isError()) throw new \RuntimeException('State read failed.');
 		if (!$row) {
 			return $default;
 		}
@@ -86,6 +87,7 @@ class DatabaseStateStore extends AbstractStateStore {
 			 LIMIT 1"
 		);
 
+		if ($this->db->isError()) throw new \RuntimeException('State read failed.');
 		if (!$row) {
 			return false;
 		}
@@ -113,6 +115,7 @@ class DatabaseStateStore extends AbstractStateStore {
 				`updated_at` = NOW(),
 				`expires_at` = VALUES(`expires_at`)"
 		);
+		if ($this->db->isError()) throw new \RuntimeException('State write failed.');
 	}
 
 	public function delete(string $key): bool {
@@ -125,6 +128,7 @@ class DatabaseStateStore extends AbstractStateStore {
 			 WHERE `key` = '{$k}'"
 		);
 
+		if ($this->db->isError()) throw new \RuntimeException('State delete failed.');
 		return (int)$this->db->affectedRows() > 0;
 	}
 
