@@ -36,3 +36,14 @@ The existing local classmap cache additionally contains technical interface name
 Database StateStore errors now propagate rather than being treated as success. Usermanager populates existing trusted native group memberships for explicit user reads. No additional storage or recipient.
 
 Weekly, monthly and yearly policies operate on technical scheduling data and the existing StateStore completion timestamps. They add no personal-data collection, database tables, transfer or recipients. Job owners retain responsibility for the content and consequences of the scheduled operations.
+
+## Shared logical audience catalog
+
+The moved AudienceCatalog processes the existing group criteria and feature audience
+expressions, including user identifiers and host role metadata, through the configured
+host ISettingsStore. It introduces no additional data store, network recipient,
+transfer, or log of audience matches. Reads do not persist settings. Existing
+host administration gates authorize changes; native grants remain outside this
+catalog. Retention, backups, user-reference correction and authorized deletion remain
+the operator's responsibility. Existing ILIAS and XRM datasets and migration
+identities are preserved; no automatic relocation or retention period is introduced.

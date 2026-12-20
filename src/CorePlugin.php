@@ -21,6 +21,11 @@ namespace Base3\Core;
 use Base3\CoreFoundation\Settings\FixedSettingsDefinitionAvailability;
 use Base3\CoreFoundation\Api\IContainer;
 use Base3\CoreFoundation\Api\IPlugin;
+use Base3\CoreFoundation\Api\IClassMap;
+use Base3\CoreFoundation\Settings\Api\ISettingsStore;
+use Base3\CoreFoundation\Usermanager\Api\IAudienceCatalog;
+use Base3\Core\Usermanager\AudienceCatalog;
+use Base3\Core\Usermanager\UserCriterionEvaluator;
 
 /** BASE3 default core runtime module. Projects may override its defaults. */
 final class CorePlugin implements IPlugin {
@@ -33,6 +38,15 @@ final class CorePlugin implements IPlugin {
 
 	public function init() {
 		$this->container
+			->set(UserCriterionEvaluator::class, fn($c) => new UserCriterionEvaluator(
+				$c->get(IClassMap::class)
+			), IContainer::SHARED | IContainer::NOOVERWRITE)
+			->set(AudienceCatalog::class, fn($c) => new AudienceCatalog(
+				$c->get(ISettingsStore::class),
+				$c->get(IClassMap::class),
+				$c->get(UserCriterionEvaluator::class)
+			), IContainer::SHARED | IContainer::NOOVERWRITE)
+			->set(IAudienceCatalog::class, AudienceCatalog::class, IContainer::ALIAS | IContainer::NOOVERWRITE)
 			->set(FixedSettingsDefinitionAvailability::class, fn($c) => new FixedSettingsDefinitionAvailability(
 				$c->has(FixedSettingsDefinitionAvailability::PARAMETER)
 					? $c->get(FixedSettingsDefinitionAvailability::PARAMETER)

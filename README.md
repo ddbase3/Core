@@ -27,3 +27,10 @@ See [module lifecycle](docs/module-lifecycle.md) for deployment operations, owne
 ## Calendar execution policies
 
 See [Calendar execution policies](docs/calendar-job-policies.md) for weekly, monthly (including quarterly), and yearly recurrence through the existing job execution policy API.
+
+## Shared BASE3 audience catalog
+
+CorePlugin registers AudienceCatalog and the existing UserCriterionEvaluator
+lazily with NOOVERWRITE. The API alias points to the host's selected catalog.
+Logical group and feature audiences share this owner. Native authorization
+and settings storage remain host-owned. See [audience catalog](docs/audience-catalog.md).
