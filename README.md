@@ -34,3 +34,26 @@ CorePlugin registers AudienceCatalog and the existing UserCriterionEvaluator
 lazily with NOOVERWRITE. The API alias points to the host's selected catalog.
 Logical group and feature audiences share this owner. Native authorization
 and settings storage remain host-owned. See [audience catalog](docs/audience-catalog.md).
+
+## Nested-set tree service
+
+`CorePlugin` registers `Base3\CoreFoundation\Tree\Api\INestedSetService` as a lazy,
+`NOOVERWRITE` default. The concrete implementation lives in
+`Core/src/Tree/Database/`, with an independent, deterministic planner.
+Each tree scope is protected by a database row lock and transaction.
+Insert, move, subtree deletion, and rebuild reject missing scope rows,
+invalid parent targets and cyclic trees. The application owns the schema
+and all domain-specific data columns; Core creates no domain tables.
+
+CLI verification: `php plugin/Core/test/Tree/NestedSetSmoke.php`.
+The migration history remains owned by the existing `DatabaseMigrationRunner`.
+
+## Framework MVC registration and URL handling
+
+`CorePlugin` supplies the generic `IMvcView` registration with `NOOVERWRITE`.
+`ModuledPage` no longer owns this generic binding. The existing
+`RoutingServiceSelector` normalizes a standalone application's mount path
+before matching its configured route list. `BaseAssetResolver` resolves
+logical plugin asset addresses against that mount path, not the current
+pretty-URL depth. Deployment-specific asset publication remains an
+`IAssetResolver` implementation choice.

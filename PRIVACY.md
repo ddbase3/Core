@@ -47,3 +47,14 @@ host administration gates authorize changes; native grants remain outside this
 catalog. Retention, backups, user-reference correction and authorized deletion remain
 the operator's responsibility. Existing ILIAS and XRM datasets and migration
 identities are preserved; no automatic relocation or retention period is introduced.
+
+## Generic nested-set mutations
+
+The new opt-in `INestedSetService` uses the project's existing `IDatabase`
+connection. When invoked by a plugin, it reads the owning scope identifier,
+node identifiers, parent links and interval bounds and updates only the
+plugin-owned tables supplied in its trusted `NestedSetDefinition`. It can
+also invoke a caller-supplied initializer inside the same transaction.
+Core adds no tables, independent data store, network recipients, automatic
+retention process or background job. The owning plugin is responsible for
+authorizing mutations and defining data retention, deletion and auditing.

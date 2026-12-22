@@ -2,10 +2,10 @@
 	"manifestVersion": 1,
 	"name": "Core",
 	"namespace": "Base3\\Core",
-	"version": "5.1.7",
+	"version": "5.1.8",
 	"description": "BASE3 core implementations and default framework bootstrap.",
 	"license": "GPL-3.0-or-later",
 	"dependencies": {
-		"CoreFoundation": ">=5.1.6"
+		"CoreFoundation": ">=5.1.7"
 	}
 }

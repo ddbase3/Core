@@ -20,16 +20,16 @@ namespace Base3\Core;
 
 use Base3\CoreFoundation\Api\IAssetResolver;
 
-class AssetResolver implements IAssetResolver {
+class AssetResolver extends BaseAssetResolver {
 
 	public function resolve(string $path): string {
 		if (!str_starts_with($path, 'plugin/')) {
-			return $path;
+			return parent::resolve($path);
 		}
 
 		$parts = explode('/', $path);
 		if (count($parts) < 4 || $parts[2] !== 'assets') {
-			return $path;
+			return parent::resolve($path);
 		}
 
 		$plugin = $parts[1];
@@ -39,6 +39,6 @@ class AssetResolver implements IAssetResolver {
 		// Optionally add cache-busting query param
 		$realfile = DIR_ROOT . implode(DIRECTORY_SEPARATOR, $parts);
 		$hash = file_exists($realfile) ? substr(md5_file($realfile), 0, 6) : '000000';
-		return $target . '?t=' . $hash;
+		return parent::resolve($target) . '?t=' . $hash;
 	}
 }

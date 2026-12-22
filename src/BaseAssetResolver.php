@@ -24,36 +24,17 @@ class BaseAssetResolver implements IAssetResolver {
 
 	public function resolve(string $path): string {
 		$path = trim($path);
-
-		if($path === '') {
-			return '';
-		}
-
-		if($this->isAbsoluteOrSpecialUrl($path)) {
+		if ($path === '' || $path[0] === '#' || $path[0] === '/'
+			|| preg_match('/^[a-z][a-z0-9+.-]*:/i', $path) === 1) {
 			return $path;
 		}
-
-		if($this->startsWith($path, './') || $this->startsWith($path, '../')) {
-			return $path;
+		$relative = preg_replace('#^(?:\./)+#', '', $path);
+		if ($relative === '..' || str_starts_with($relative, '../')) {
+			throw new \InvalidArgumentException('Asset paths must remain inside the application.');
 		}
-
-		return './' . ltrim($path, '/');
+		$script = (string)($_SERVER['SCRIPT_NAME'] ?? '/index.php');
+		$entry = str_replace('\\', '/', dirname($script));
+		$prefix = $entry === '/' || $entry === '.' ? '' : '/' . trim($entry, '/');
+		return $prefix . '/' . ltrim($relative, '/');
 	}
-
-	private function isAbsoluteOrSpecialUrl(string $path): bool {
-		if($this->startsWith($path, '/') || $this->startsWith($path, '#')) {
-			return true;
-		}
-
-		if($this->startsWith($path, '//')) {
-			return true;
-		}
-
-		return preg_match('/^[a-z][a-z0-9+\-.]*:/i', $path) === 1;
-	}
-
-	private function startsWith(string $value, string $prefix): bool {
-		return substr($value, 0, strlen($prefix)) === $prefix;
-	}
-
 }

@@ -46,6 +46,11 @@ class RoutingServiceSelector extends AbstractServiceSelector {
 		$path = $_SERVER['REQUEST_URI'] ?? '/';
 		if (($q = strpos($path, '?')) !== false) $path = substr($path, 0, $q);
 		$path = '/' . ltrim($path, '/');
+		$entry = str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/index.php')));
+		$prefix = $entry === '/' || $entry === '.' ? '' : '/' . trim($entry, '/');
+		if ($prefix !== '' && ($path === $prefix || str_starts_with($path, $prefix . '/'))) {
+			$path = substr($path, strlen($prefix)) ?: '/';
+		}
 		if ($path === '/index.php') $path = '/';
 
 		// routes laden (array oder closure)

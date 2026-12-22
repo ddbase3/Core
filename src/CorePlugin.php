@@ -20,7 +20,12 @@ namespace Base3\Core;
 
 use Base3\CoreFoundation\Settings\FixedSettingsDefinitionAvailability;
 use Base3\CoreFoundation\Api\IContainer;
+use Base3\CoreFoundation\Api\IMvcView;
+use Base3\CoreFoundation\Language\Api\ILanguage;
 use Base3\CoreFoundation\Api\IPlugin;
+use Base3\CoreFoundation\Database\Api\IDatabase;
+use Base3\CoreFoundation\Tree\Api\INestedSetService;
+use Base3\Core\Tree\Database\NestedSetService;
 use Base3\CoreFoundation\Api\IClassMap;
 use Base3\CoreFoundation\Settings\Api\ISettingsStore;
 use Base3\CoreFoundation\Usermanager\Api\IAudienceCatalog;
@@ -38,6 +43,9 @@ final class CorePlugin implements IPlugin {
 
 	public function init() {
 		$this->container
+			->set(INestedSetService::class, fn($c) => new NestedSetService($c->get(IDatabase::class)), IContainer::SHARED | IContainer::NOOVERWRITE)
+			->set(IMvcView::class, fn($c) => new MvcView($c->get(ILanguage::class)), IContainer::NOOVERWRITE)
+			->set('view', IMvcView::class, IContainer::ALIAS | IContainer::NOOVERWRITE)
 			->set(UserCriterionEvaluator::class, fn($c) => new UserCriterionEvaluator(
 				$c->get(IClassMap::class)
 			), IContainer::SHARED | IContainer::NOOVERWRITE)
