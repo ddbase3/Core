@@ -87,7 +87,8 @@ final class LegacyMigrationDiagnosticCheck extends AbstractSourceDiagnosticCheck
 			$status,
 			['inspected' => $inspected, 'legacy' => $legacyCount, 'failed' => count($failures), 'warning' => count($warnings), 'unverifiable' => count($warnings), 'sample' => substr($sample, 0, 850)],
 			$status === DiagnosticCheckResult::PASSED ? '' : 'remediation',
-			['inspected' => $inspected, 'legacy' => $legacyCount, 'failed' => count($failures), 'unverifiable' => count($warnings)]
+			['inspected' => $inspected, 'legacy' => $legacyCount, 'failed' => count($failures), 'unverifiable' => count($warnings)],
+			['failures' => $failures, 'warnings' => $warnings, 'legacy' => $legacy]
 		);
 	}
 

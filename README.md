@@ -57,3 +57,8 @@ before matching its configured route list. `BaseAssetResolver` resolves
 logical plugin asset addresses against that mount path, not the current
 pretty-URL depth. Deployment-specific asset publication remains an
 `IAssetResolver` implementation choice.
+
+
+### Complete diagnostic findings
+
+Source diagnostics retain all categorized findings in the diagnostic result, independently of the compact message preview. Findings must exclude personal data, secrets and sensitive content. The authorized diagnostics response and user-initiated JSON clipboard export include these findings; no new persistent storage or external recipient is introduced.
