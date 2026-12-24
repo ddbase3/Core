@@ -19,6 +19,8 @@
 namespace Base3\Core\Xrm;
 
 use Base3\Core\ServiceLocator;
+use Base3\CoreFoundation\Api\IClassMap;
+use Base3\CoreFoundation\Api\IDisplay;
 use Base3\CoreFoundation\Api\IOutput;
 
 class XrmSearchService implements IOutput {
@@ -63,7 +65,10 @@ class XrmSearchService implements IOutput {
 				$entries = $xrm->getFilteredEntries($filter);
 				$entrydisplays = array();
 				foreach ($entries as $entry) {
-					$display = new \Base3\Custom\Display\XrmEntryDisplay;
+					$display = $this->servicelocator->get(IClassMap::class)->getInstanceByInterfaceName(IDisplay::class, 'xrmentrydisplay');
+					if (!$display instanceof IDisplay) {
+						throw new \RuntimeException('XRM entry display is not available.');
+					}
 					$display->setData(array("xrmentry" => $entry, "teaser" => $format != "display"));
 					$entrydisplays[] = $display->getOutput();
 				}
