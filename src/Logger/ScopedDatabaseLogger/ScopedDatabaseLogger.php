@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -30,110 +30,110 @@ use Base3\CoreFoundation\Database\Api\IDatabase;
  */
 class ScopedDatabaseLogger extends AbstractLogger {
 
-        private IDatabase $database;
+		private IDatabase $database;
 
-        public function __construct(IDatabase $database) {
-                $this->database = $database;
-        }
+		public function __construct(IDatabase $database) {
+				$this->database = $database;
+		}
 
-        /**
+		/**
          * {@inheritdoc}
          */
-        public function logLevel(string $level, string|\Stringable $message, array $context = []): void {
-                $scope = (string)($context['scope'] ?? 'default');
+		public function logLevel(string $level, string|\Stringable $message, array $context = []): void {
+				$scope = (string)($context['scope'] ?? 'default');
 
-                // allow explicit timestamp, otherwise now()
-                $timestamp = $context['timestamp'] ?? date('Y-m-d H:i:s');
+				// allow explicit timestamp, otherwise now()
+				$timestamp = $context['timestamp'] ?? date('Y-m-d H:i:s');
 
-                // normalize if unix timestamp was passed accidentally
-                if (is_int($timestamp)) {
-                        $timestamp = date('Y-m-d H:i:s', $timestamp);
-                }
+				// normalize if unix timestamp was passed accidentally
+				if (is_int($timestamp)) {
+						$timestamp = date('Y-m-d H:i:s', $timestamp);
+				}
 
-                $this->ensureTableExists();
+				$this->ensureTableExists();
 
-                $sql = sprintf(
+				$sql = sprintf(
                         "INSERT INTO base3_log (`timestamp`, scope, level, log)
                          VALUES ('%s', '%s', '%s', '%s')",
-                        $this->database->escape((string)$timestamp),
-                        $this->database->escape($scope),
-                        $this->database->escape($level),
-                        $this->database->escape((string)$message)
-                );
+						$this->database->escape((string)$timestamp),
+						$this->database->escape($scope),
+						$this->database->escape($level),
+						$this->database->escape((string)$message)
+				);
 
-                $this->database->connect();
-                $this->database->nonQuery($sql);
-        }
+				$this->database->connect();
+				$this->database->nonQuery($sql);
+		}
 
-        /**
+		/**
          * {@inheritdoc}
          */
-        public function getScopes(): array {
-                $this->ensureTableExists();
+		public function getScopes(): array {
+				$this->ensureTableExists();
 
-                $this->database->connect();
-                $rows = $this->database->multiQuery(
-                        "SELECT DISTINCT scope FROM base3_log ORDER BY scope ASC"
-                );
+				$this->database->connect();
+				$rows = $this->database->multiQuery(
+						"SELECT DISTINCT scope FROM base3_log ORDER BY scope ASC"
+				);
 
-                $result = [];
-                foreach ($rows as $row) {
-                        if (isset($row['scope'])) {
-                                $result[] = (string)$row['scope'];
-                        }
-                }
+				$result = [];
+				foreach ($rows as $row) {
+						if (isset($row['scope'])) {
+								$result[] = (string)$row['scope'];
+						}
+				}
 
-                return $result;
-        }
+				return $result;
+		}
 
-        /**
+		/**
          * {@inheritdoc}
          */
-        public function getNumOfScopes() {
-                return count($this->getScopes());
-        }
+		public function getNumOfScopes() {
+				return count($this->getScopes());
+		}
 
-        /**
+		/**
          * {@inheritdoc}
          */
-        public function getLogs(string $scope, int $num = 50, bool $reverse = true): array {
-                $this->ensureTableExists();
+		public function getLogs(string $scope, int $num = 50, bool $reverse = true): array {
+				$this->ensureTableExists();
 
-                $order = $reverse ? "DESC" : "ASC";
+				$order = $reverse ? "DESC" : "ASC";
 
-                $sql = sprintf(
+				$sql = sprintf(
                         "SELECT id, `timestamp`, scope, level, log
                          FROM base3_log
                          WHERE scope = '%s'
                          ORDER BY id %s
                          LIMIT %d",
-                        $this->database->escape($scope),
-                        $order,
-                        $num
-                );
+						$this->database->escape($scope),
+						$order,
+						$num
+				);
 
-                $this->database->connect();
-                $rows = $this->database->multiQuery($sql);
+				$this->database->connect();
+				$rows = $this->database->multiQuery($sql);
 
-                $logs = [];
-                foreach ($rows as $row) {
-                        $logs[] = [
-                                "id"        => (string)$row['id'],
-                                "timestamp" => (string)$row['timestamp'],
-                                "scope"     => (string)$row['scope'],
-                                "level"     => (string)$row['level'],
-                                "log"       => (string)$row['log']
-                        ];
-                }
+				$logs = [];
+				foreach ($rows as $row) {
+						$logs[] = [
+								"id"        => (string)$row['id'],
+								"timestamp" => (string)$row['timestamp'],
+								"scope"     => (string)$row['scope'],
+								"level"     => (string)$row['level'],
+								"log"       => (string)$row['log']
+						];
+				}
 
-                return $logs;
-        }
+				return $logs;
+		}
 
-        // -------------------------------------------------
-        // internals
-        // -------------------------------------------------
+		// -------------------------------------------------
+		// internals
+		// -------------------------------------------------
 
-        private function ensureTableExists(): void {
+		private function ensureTableExists(): void {
                 $sql = "
                         CREATE TABLE IF NOT EXISTS base3_log (
                                 id INT AUTO_INCREMENT PRIMARY KEY,
@@ -146,7 +146,7 @@ class ScopedDatabaseLogger extends AbstractLogger {
                         )
                 ";
 
-                $this->database->connect();
-                $this->database->nonQuery($sql);
-        }
+				$this->database->connect();
+				$this->database->nonQuery($sql);
+		}
 }

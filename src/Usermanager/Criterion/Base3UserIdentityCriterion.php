@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -22,7 +22,9 @@ use Base3\CoreFoundation\Usermanager\Api\IUserCriterion;
 use Base3\CoreFoundation\Usermanager\User;
 use InvalidArgumentException;
 
-/** Matches exact, host-supplied login names or complete email addresses; never matches a domain wildcard. */
+/**
+ * Matches exact, host-supplied login names or complete email addresses; never matches a domain wildcard.
+ */
 final class Base3UserIdentityCriterion implements IUserCriterion {
 
 	public static function getName(): string { return 'base3useridentitycriterion'; }

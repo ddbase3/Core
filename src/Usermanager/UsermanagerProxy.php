@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -35,31 +35,49 @@ class UsermanagerProxy implements IUsermanager {
 
 	private $connector;
 
-	/** @var User|null */
+	/**
+	 * @var User|null
+	 */
 	private ?User $cachedUser = null;
 
-	/** @var array<string,User|null> */
+	/**
+	 * @var array<string,User|null>
+	 */
 	private array $cachedUsersById = array();
 
-	/** @var Group[]|null */
+	/**
+	 * @var Group[]|null
+	 */
 	private ?array $cachedGroups = null;
 
-	/** @var Role[]|null */
+	/**
+	 * @var Role[]|null
+	 */
 	private ?array $cachedRoles = null;
 
-	/** @var Permission[]|null */
+	/**
+	 * @var Permission[]|null
+	 */
 	private ?array $cachedPermissions = null;
 
-	/** @var array|null */
+	/**
+	 * @var array|null
+	 */
 	private ?array $cachedAllUsers = null;
 
-	/** @var array|null */
+	/**
+	 * @var array|null
+	 */
 	private ?array $cachedAllGroups = null;
 
-	/** @var array|null */
+	/**
+	 * @var array|null
+	 */
 	private ?array $cachedAllRoles = null;
 
-	/** @var array|null */
+	/**
+	 * @var array|null
+	 */
 	private ?array $cachedAllPermissions = null;
 
 	public function __construct($connector) {

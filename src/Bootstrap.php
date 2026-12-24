@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -99,7 +99,9 @@ class Bootstrap implements IBootstrap {
 		}
 	}
 
-	/** @param list<string>|null $deployment Trusted CLI operation or ordinary runtime */
+	/**
+	 * @param list<string>|null $deployment Trusted CLI operation or ordinary runtime
+	 */
 	private function runComposition(?array $deployment, IConfiguration $configuration, string $directory): void {
 		$registry = new ModuleRegistry();
 		$lifecycle = new ModuleLifecycle($registry, new ModuleLifecycleJournal($directory . 'module-lifecycle.json'));

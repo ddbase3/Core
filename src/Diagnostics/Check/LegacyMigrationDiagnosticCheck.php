@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -24,7 +24,9 @@ use Base3\CoreFoundation\Diagnostics\Inspection\ModuleSourceInventory;
 use Base3\CoreFoundation\Diagnostics\Inspection\PhpSourceInspector;
 use Base3\Core\Diagnostics\Scope\InstallationDiagnosticScope;
 
-/** Counts staged legacy checksum exemptions separately from down() readiness. */
+/**
+ * Counts staged legacy checksum exemptions separately from down() readiness.
+ */
 final class LegacyMigrationDiagnosticCheck extends AbstractSourceDiagnosticCheck {
 
 	public static function getName(): string {

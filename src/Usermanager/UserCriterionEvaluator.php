@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -24,7 +24,9 @@ use Base3\CoreFoundation\Api\IClassMap;
 use Base3\CoreFoundation\Usermanager\Api\IUserCriterion;
 use InvalidArgumentException;
 
-/** One evaluator for plugin-discoverable user criteria and BASE3 group/feature audiences. */
+/**
+ * One evaluator for plugin-discoverable user criteria and BASE3 group/feature audiences.
+ */
 final class UserCriterionEvaluator {
 
 	public function __construct(private readonly IClassMap $classMap) {}
@@ -137,7 +139,9 @@ final class UserCriterionEvaluator {
 		throw new InvalidArgumentException('Unknown criterion operator.');
 	}
 
-	/** Checks the simple JSON-schema subset used by BASE3 user predicates at the persistence boundary. */
+	/**
+	 * Checks the simple JSON-schema subset used by BASE3 user predicates at the persistence boundary.
+	 */
 	private function validateSchema(array $value, array $schema): void {
 		if (($schema['type'] ?? null) !== 'object') throw new InvalidArgumentException('Criterion requires an object schema.');
 		$properties = $schema['properties'] ?? [];

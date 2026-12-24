@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -20,7 +20,9 @@ namespace Base3\Core\Diagnostics\Scope;
 
 use Base3\CoreFoundation\Diagnostics\Api\IDiagnosticScope;
 
-/** Default Optimization diagnostic category. */
+/**
+ * Default Optimization diagnostic category.
+ */
 final class OptimizationDiagnosticScope implements IDiagnosticScope {
 
 	public static function getName(): string {

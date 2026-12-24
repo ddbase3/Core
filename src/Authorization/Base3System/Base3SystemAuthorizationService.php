@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -24,7 +24,9 @@ use Base3\CoreFoundation\Authorization\Dto\AuthorizationRequest;
 use Base3\CoreFoundation\Usermanager\Api\IUsermanager;
 use InvalidArgumentException;
 
-/** Evaluates existing standalone BASE3 RBAC permissions, without owning a second RBAC store. */
+/**
+ * Evaluates existing standalone BASE3 RBAC permissions, without owning a second RBAC store.
+ */
 final class Base3SystemAuthorizationService implements IAuthorizationService {
 
 	public function __construct(private readonly IUsermanager $usermanager, private readonly string $authority = 'base3') {}

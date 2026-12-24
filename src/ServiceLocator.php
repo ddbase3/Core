@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -154,7 +154,7 @@ class ServiceLocator implements IContainer, \ArrayAccess {
 			// because classmap needs to instatiate classes without errors to get names
 			// throw new \RuntimeException('Requested service "' . $name . '" not defined.');
 		}
- 
+
 		$service = $this->container[$name];
 
 		if (is_null($service->def) || is_scalar($service->def) || is_array($service->def)) {
@@ -166,12 +166,12 @@ class ServiceLocator implements IContainer, \ArrayAccess {
 			// Wird nicht gemeinsam verwendet, also immer eine neue Instanz erstellen.
 			return $this->createInstance($service->def, false);
 		}
- 
+
 		if ($service->instance === null) {
 			// Service wurde bisher noch nicht angefordert, also neue Instanz erstellen.
 			$service->instance = $this->createInstance($service->def, true);
 		}
- 
+
 		return $service->instance;
 	}
 
@@ -201,7 +201,7 @@ class ServiceLocator implements IContainer, \ArrayAccess {
 		if (is_string($definition)) {
 			return new $definition;
 		}
- 
+
 		if (is_object($definition)) {
 			if ($shared) return $definition;
 			$class = get_class($definition);

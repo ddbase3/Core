@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -22,7 +22,9 @@ use Base3\CoreFoundation\Authorization\Api\IFeature;
 use Base3\CoreFoundation\Translation\Api\ITranslation;
 use Base3\CoreFoundation\Usermanager\Permission;
 
-/** Discoverable authorization definition for system-wide diagnostic reports. */
+/**
+ * Discoverable authorization definition for system-wide diagnostic reports.
+ */
 final class DiagnosticReportsFeature implements IFeature {
 
 	public function __construct(private readonly ITranslation $translation) {}

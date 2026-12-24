@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -27,7 +27,9 @@ use Base3\CoreFoundation\Usermanager\User;
 use Base3\CoreFoundation\Usermanager\Api\IAudienceCatalog;
 use InvalidArgumentException;
 
-/** Owns BASE3 logical audience settings for the active BASE3 host; never writes native host RBAC. */
+/**
+ * Owns BASE3 logical audience settings for the active BASE3 host; never writes native host RBAC.
+ */
 final class AudienceCatalog implements IAudienceCatalog {
 
 	public const DEFAULT_SETTINGS_GROUP = 'base3_audiences';
@@ -361,7 +363,9 @@ final class AudienceCatalog implements IAudienceCatalog {
 		return isset($expression['not']) && is_array($expression['not']) && $this->containsGroup($expression['not'], $name);
 	}
 
-	/** @return array<string,mixed> */
+	/**
+	 * @return array<string,mixed>
+	 */
 	private function groupSettings(): array {
 		$config = $this->settings->get($this->settingsGroup, $this->groupSettingsName, []);
 		if (array_key_exists('assignments', $config)) {
@@ -373,7 +377,9 @@ final class AudienceCatalog implements IAudienceCatalog {
 		return $config;
 	}
 
-	/** @return array<string,mixed> */
+	/**
+	 * @return array<string,mixed>
+	 */
 	private function featureSettings(): array {
 		$config = $this->settings->get($this->featureSettingsGroup ?? $this->settingsGroup, $this->featureSettingsName, []);
 		if (array_key_exists('grants', $config)) {
@@ -391,7 +397,9 @@ final class AudienceCatalog implements IAudienceCatalog {
 		return $config;
 	}
 
-	/** @return array<string,IGroup> */
+	/**
+	 * @return array<string,IGroup>
+	 */
 	private function codeGroups(): array {
 		$definitions = [];
 		foreach ($this->classMap->getInstancesByInterface(IGroup::class) as $definition) {

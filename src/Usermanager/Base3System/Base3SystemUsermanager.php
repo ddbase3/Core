@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -28,7 +28,9 @@ use Base3\CoreFoundation\Api\ICheck;
 
 class Base3SystemUsermanager implements IUsermanager, ICheck {
 
-	/** Retired native account; its row and all references remain intact. */
+	/**
+	 * Retired native account; its row and all references remain intact.
+	 */
 	public const MODE_ANONYMIZED = 3;
 
 	private $servicelocator;
@@ -512,7 +514,9 @@ class Base3SystemUsermanager implements IUsermanager, ICheck {
 		return $row && isset($row["id"]) ? (int)$row["id"] : null;
 	}
 
-	/** Native group memberships for an explicit trusted XRM user ID. */
+	/**
+	 * Native group memberships for an explicit trusted XRM user ID.
+	 */
 	private function getGroupsForUserId(int $userId): array {
 		$this->database->connect();
 		$sql = "SELECT g.`id`, g.`name`, g.`info`, g.`archive`
@@ -525,7 +529,9 @@ class Base3SystemUsermanager implements IUsermanager, ICheck {
 		return array_map(static fn($row) => Group::fromArray($row), $rows);
 	}
 
-	/** Effective global permission metadata from the native roles (not access decisions). */
+	/**
+	 * Effective global permission metadata from the native roles (not access decisions).
+	 */
 	private function getPermissionsForRoles(array $roles): array {
 		$roleIds = array();
 		foreach ($roles as $role) {

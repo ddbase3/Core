@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -23,7 +23,9 @@ use Base3\CoreFoundation\Event\Api\IStoppableEvent;
 
 class EventManager implements IEventManager {
 
-	/** @var array<string, array<int, array<callable>>> */
+	/**
+	 * @var array<string, array<int, array<callable>>>
+	 */
 	protected array $listeners = [];
 
 	public function on(string $event, callable $listener, int $priority = 0): void {

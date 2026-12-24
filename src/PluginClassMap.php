@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -24,10 +24,14 @@ use Base3\CoreFoundation\Base\AbstractClassMap;
 
 class PluginClassMap extends AbstractClassMap {
 
-	/** @var array<string,string>|null */
+	/**
+	 * @var array<string,string>|null
+	 */
 	private ?array $modulePrefixes = null;
 
-	/** @param list<string>|null $selectedModules Selected lifecycle composition; null for an externally composed host */
+	/**
+	 * @param list<string>|null $selectedModules Selected lifecycle composition; null for an externally composed host
+	 */
 	public function __construct(IContainer $container, private readonly ?array $selectedModules = null) {
 		parent::__construct($container);
 	}

@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -24,7 +24,7 @@ class ExecutionTimeMiddleware implements IMiddleware {
 
 	private $next;
 
-        public function setNext($next) {
+		public function setNext($next) {
 		$this->next = $next;
 	}
 
@@ -37,7 +37,6 @@ class ExecutionTimeMiddleware implements IMiddleware {
 		$durationInMs = ($end-$start) * 1000;
 		$output .= "<!-- execution time " . round($durationInMs)." ms -->\n";
 		return $output;
-        }
+		}
 
 }
-

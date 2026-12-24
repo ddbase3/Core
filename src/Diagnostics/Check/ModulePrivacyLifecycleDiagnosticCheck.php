@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -31,7 +31,9 @@ use Base3\CoreFoundation\Privacy\Api\IPrivacyProvider;
 use Base3\CoreFoundation\Privacy\Base\AbstractPrivacyProvider;
 use Base3\Core\Diagnostics\Scope\PrivacyDiagnosticScope;
 
-/** Read-only coverage evidence, not proof of provider behavior or legal compliance. */
+/**
+ * Read-only coverage evidence, not proof of provider behavior or legal compliance.
+ */
 final class ModulePrivacyLifecycleDiagnosticCheck extends AbstractSourceDiagnosticCheck {
 	public function __construct(private readonly IContainer $container, IModuleRegistry $modules) {
 		parent::__construct($modules);

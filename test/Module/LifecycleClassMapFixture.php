@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -21,7 +21,9 @@ namespace Base3\Core\Test\Module;
 use Base3\Core\PluginClassMap;
 use Base3\CoreFoundation\Api\IContainer;
 
-/** Isolates actual classmap caches from the installed project's cache. */
+/**
+ * Isolates actual classmap caches from the installed project's cache.
+ */
 final class LifecycleClassMapFixture extends PluginClassMap {
 	public function __construct(IContainer $container, array $modules, string $cacheDirectory) {
 		parent::__construct($container, $modules);

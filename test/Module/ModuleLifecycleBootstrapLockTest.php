@@ -3,8 +3,13 @@
 /***********************************************************************
  * This file is part of BASE3 Framework.
  *
+ * BASE3 Framework is a lightweight, modular PHP framework for scalable
+ * and maintainable web applications. Built for extensibility,
+ * performance, and modern development, it can run standalone or
+ * integrate as a subsystem within a host system.
+ *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -20,12 +25,16 @@ use Base3\CoreFoundation\Module\Dto\ModuleStatus;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 
-/** Standalone Bootstrap integration with real processes, one fixture and isolated files. */
+/**
+ * Standalone Bootstrap integration with real processes, one fixture and isolated files.
+ */
 final class ModuleLifecycleBootstrapLockTest extends TestCase {
 
 	private string $directory;
 	private string $autoloader;
-	/** @var array<int,array{process:resource, stdout:resource, stderr:resource}> */
+	/**
+	 * @var array<int,array{process:resource, stdout:resource, stderr:resource}>
+	 */
 	private array $children = [];
 
 	protected function setUp(): void {
@@ -67,7 +76,9 @@ final class ModuleLifecycleBootstrapLockTest extends TestCase {
 		rmdir($this->directory);
 	}
 
-	/** @param list<string> $arguments */
+	/**
+	 * @param list<string> $arguments
+	 */
 	private function launchBootstrapLockProcess(array $arguments): int {
 		$program = <<<'PHP_CHILD'
 [$script, $directory, $autoloader, $core, $foundation] = $argv;
@@ -107,7 +118,9 @@ PHP_CHILD;
 		return $id;
 	}
 
-	/** @return array{exit:int,stdout:string,stderr:string} */
+	/**
+	 * @return array{exit:int,stdout:string,stderr:string}
+	 */
 	private function collectBootstrapLockProcess(int $id): array {
 		$child = $this->children[$id];
 		$deadline = microtime(true) + 10;

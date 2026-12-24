@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -101,7 +101,7 @@ class FileCache implements ICache {
 			$fp = fopen($destdir . $newfile, "wb");
 			fwrite($fp, $content);
 			fclose($fp);
-		
+
 			$sql = "INSERT INTO `cache` (`hash`, `value`, `extension`, `timeout`) VALUES ('" . $hash . "', '" . $value . "', '" . $extension . "', " . $timeout . ")";
 			$this->database->nonQuery($sql);
 

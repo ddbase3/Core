@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -28,19 +28,19 @@ class TokenProxy implements IToken {
 		$this->connector = $connector;
 	}
 
-        public function create($scope, $id, $size = 32, $duration = 3600) {
+		public function create($scope, $id, $size = 32, $duration = 3600) {
 		return $this->connector->create($scope, $id, $size, $duration);
 	}
 
-        public function check($scope, $id, $token) {
+		public function check($scope, $id, $token) {
 		return $this->connector->check($scope, $id, $token);
 	}
 
-        public function delete($scope, $id, $token) {
+		public function delete($scope, $id, $token) {
 		$this->connector->delete($scope, $id, $token);
 	}
 
-        public function clean($scope, $id) {
+		public function clean($scope, $id) {
 		$this->connector->clean($scope, $id);
 	}
 }

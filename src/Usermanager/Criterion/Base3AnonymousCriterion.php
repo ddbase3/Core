@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -21,7 +21,9 @@ namespace Base3\Core\Usermanager\Criterion;
 use Base3\CoreFoundation\Usermanager\Api\IUserCriterion;
 use Base3\CoreFoundation\Usermanager\User;
 
-/** Matches the anonymous actor, not an arbitrary empty user ID. */
+/**
+ * Matches the anonymous actor, not an arbitrary empty user ID.
+ */
 final class Base3AnonymousCriterion implements IUserCriterion {
 	public static function getName(): string { return 'base3anonymouscriterion'; }
 	public function getSchema(): array { return ['type' => 'object', 'properties' => [], 'additionalProperties' => false]; }

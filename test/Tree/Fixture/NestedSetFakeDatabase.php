@@ -1,14 +1,34 @@
 <?php declare(strict_types=1);
 
+/***********************************************************************
+ * This file is part of BASE3 Framework.
+ *
+ * BASE3 Framework is a lightweight, modular PHP framework for scalable
+ * and maintainable web applications. Built for extensibility,
+ * performance, and modern development, it can run standalone or
+ * integrate as a subsystem within a host system.
+ *
+ * Developed by Daniel Dahme
+ * Licensed under GPL-3.0-or-later
+ * https://www.gnu.org/licenses/gpl-3.0.en.html
+ *
+ * https://base3.de
+ * https://github.com/ddbase3/Base3Framework
+ **********************************************************************/
+
 namespace Base3\Core\Test\Tree\Fixture;
 
 use Base3\CoreFoundation\Database\Api\IDatabase;
 use RuntimeException;
 
-/** In-memory SQL fixture limited to the generic tree writer's statements. */
+/**
+ * In-memory SQL fixture limited to the generic tree writer's statements.
+ */
 final class NestedSetFakeDatabase implements IDatabase {
 
-	/** @var array<int,array{id:int,parent_id:?int,lft:int,rgt:int}> */
+	/**
+	 * @var array<int,array{id:int,parent_id:?int,lft:int,rgt:int}>
+	 */
 	public array $rows = [];
 	public array $labels = [];
 	public int $lockReads = 0;

@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -33,7 +33,9 @@ class Request implements IRequest {
 
 	public function __construct() {}
 
-	/** Initialize from PHP superglobals. */
+	/**
+	 * Initialize from PHP superglobals.
+	 */
 	public function initFromGlobals(): void {
 		$this->get = $_GET;
 		$this->post = $_POST;
@@ -47,14 +49,18 @@ class Request implements IRequest {
 		}
 	}
 
-	/** Create a new instance initialized from superglobals. */
+	/**
+	 * Create a new instance initialized from superglobals.
+	 */
 	public static function fromGlobals(): self {
 		$self = new self();
 		$self->initFromGlobals();
 		return $self;
 	}
 
-	/** Parse CLI arguments into GET-like keys. */
+	/**
+	 * Parse CLI arguments into GET-like keys.
+	 */
 	protected function parseCliArgs(): void {
 		$args = $_SERVER['argv'] ?? [];
 		array_shift($args);
@@ -86,7 +92,9 @@ class Request implements IRequest {
 		return $result;
 	}
 
-	/** Resolve "array notation" keys like "options[type]". */
+	/**
+	 * Resolve "array notation" keys like "options[type]".
+	 */
 	protected function resolve(string $key, array $source, $default) {
 		if (array_key_exists($key, $source)) {
 			return $source[$key];
@@ -104,7 +112,9 @@ class Request implements IRequest {
 		return $default;
 	}
 
-	/** Deep-merge GET and POST with POST precedence. */
+	/**
+	 * Deep-merge GET and POST with POST precedence.
+	 */
 	protected function mergeRecursiveRequest(array $get, array $post): array {
 		$result = $get;
 		foreach ($post as $key => $value) {
@@ -117,17 +127,23 @@ class Request implements IRequest {
 		return $result;
 	}
 
-	/** Return a GET parameter (array notation supported). */
+	/**
+	 * Return a GET parameter (array notation supported).
+	 */
 	public function get(string $key, $default = null) {
 		return $this->resolve($key, $this->toArray($this->get), $default);
 	}
 
-	/** Return a POST parameter (array notation supported). */
+	/**
+	 * Return a POST parameter (array notation supported).
+	 */
 	public function post(string $key, $default = null) {
 		return $this->resolve($key, $this->toArray($this->post), $default);
 	}
 
-	/** Return a parameter from POST or GET (POST strictly takes precedence). */
+	/**
+	 * Return a parameter from POST or GET (POST strictly takes precedence).
+	 */
 	public function request(string $key, $default = null) {
 		$postArr = $this->toArray($this->post);
 		$getArr = $this->toArray($this->get);
@@ -161,62 +177,86 @@ class Request implements IRequest {
 		return $this->resolve($key, $getArr, $default);
 	}
 
-	/** Return all request parameters merged (POST > GET, deep). */
+	/**
+	 * Return all request parameters merged (POST > GET, deep).
+	 */
 	public function allRequest(): array {
 		return $this->mergeRecursiveRequest($this->toArray($this->get), $this->toArray($this->post));
 	}
 
-	/** Return a COOKIE value (array notation supported). */
+	/**
+	 * Return a COOKIE value (array notation supported).
+	 */
 	public function cookie(string $key, $default = null) {
 		return $this->resolve($key, $this->toArray($this->cookie), $default);
 	}
 
-	/** Return a SESSION value (array notation supported). */
+	/**
+	 * Return a SESSION value (array notation supported).
+	 */
 	public function session(string $key, $default = null) {
 		return $this->resolve($key, $this->toArray($this->session), $default);
 	}
 
-	/** Return a SERVER value (array notation supported). */
+	/**
+	 * Return a SERVER value (array notation supported).
+	 */
 	public function server(string $key, $default = null) {
 		return $this->resolve($key, $this->toArray($this->server), $default);
 	}
 
-	/** Return a FILES value (array notation supported). */
+	/**
+	 * Return a FILES value (array notation supported).
+	 */
 	public function files(string $key, $default = null) {
 		return $this->resolve($key, $this->toArray($this->files), $default);
 	}
 
-	/** Return all GET parameters. */
+	/**
+	 * Return all GET parameters.
+	 */
 	public function allGet(): array {
 		return $this->toArray($this->get);
 	}
 
-	/** Return all POST parameters. */
+	/**
+	 * Return all POST parameters.
+	 */
 	public function allPost(): array {
 		return $this->toArray($this->post);
 	}
 
-	/** Return all COOKIE values. */
+	/**
+	 * Return all COOKIE values.
+	 */
 	public function allCookie(): array {
 		return $this->toArray($this->cookie);
 	}
 
-	/** Return all SESSION values. */
+	/**
+	 * Return all SESSION values.
+	 */
 	public function allSession(): array {
 		return $this->toArray($this->session);
 	}
 
-	/** Return all SERVER values. */
+	/**
+	 * Return all SERVER values.
+	 */
 	public function allServer(): array {
 		return $this->toArray($this->server);
 	}
 
-	/** Return all FILES values. */
+	/**
+	 * Return all FILES values.
+	 */
 	public function allFiles(): array {
 		return $this->toArray($this->files);
 	}
 
-	/** Return JSON-decoded request body (empty array if invalid/missing). */
+	/**
+	 * Return JSON-decoded request body (empty array if invalid/missing).
+	 */
 	public function getJsonBody(): array {
 		if ($this->jsonBody === null) {
 			$this->jsonBody = json_decode(file_get_contents('php://input'), true) ?? [];
@@ -224,12 +264,16 @@ class Request implements IRequest {
 		return $this->jsonBody;
 	}
 
-	/** True if running under CLI SAPI. */
+	/**
+	 * True if running under CLI SAPI.
+	 */
 	public function isCli(): bool {
 		return \php_sapi_name() === 'cli';
 	}
 
-	/** Detect execution context. */
+	/**
+	 * Detect execution context.
+	 */
 	public function getContext(): string {
 		if ($this->isCli()) {
 			if (isset($_SERVER['REQUEST_METHOD'])) {
@@ -270,4 +314,3 @@ class Request implements IRequest {
 		return self::CONTEXT_WEB_GET;
 	}
 }
-

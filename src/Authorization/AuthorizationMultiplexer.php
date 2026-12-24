@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -28,12 +28,18 @@ use Base3\CoreFoundation\Authorization\Dto\SubjectReference;
 use InvalidArgumentException;
 use RuntimeException;
 
-/** Explicit authority/instance dispatcher used only by mixed project compositions. No policy evaluation. */
+/**
+ * Explicit authority/instance dispatcher used only by mixed project compositions. No policy evaluation.
+ */
 final class AuthorizationMultiplexer implements IAuthorizationService, IAuthorizationAdministrationService {
 
-	/** @var array<string,IAuthorizationService> */
+	/**
+	 * @var array<string,IAuthorizationService>
+	 */
 	private array $authorities;
-	/** @var array<string,IAuthorizationAdministrationService> */
+	/**
+	 * @var array<string,IAuthorizationAdministrationService>
+	 */
 	private array $administrators;
 
 	/**

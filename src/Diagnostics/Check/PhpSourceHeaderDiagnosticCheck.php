@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -22,10 +22,11 @@ use Base3\CoreFoundation\Api\IModuleRegistry;
 use Base3\CoreFoundation\Diagnostics\Base\AbstractSourceDiagnosticCheck;
 use Base3\CoreFoundation\Diagnostics\Dto\DiagnosticCheckResult;
 use Base3\CoreFoundation\Diagnostics\Inspection\ModuleSourceInventory;
-use Base3\CoreFoundation\Diagnostics\Inspection\PhpSourceInspector;
 use Base3\Core\Diagnostics\Scope\InstallationDiagnosticScope;
 
-/** Checks module-specific headers of every first-party PHP file with a BASE3 namespace. */
+/**
+ * Checks module-specific headers of every first-party PHP file including scripts, templates and tests.
+ */
 final class PhpSourceHeaderDiagnosticCheck extends AbstractSourceDiagnosticCheck {
 
 	private readonly ?string $projectRoot;
@@ -56,7 +57,7 @@ final class PhpSourceHeaderDiagnosticCheck extends AbstractSourceDiagnosticCheck
 		$failures = $roots['errors'];
 		$warnings = $roots['coverage'] ? [] : ['Module discovery is incomplete.'];
 		$inspected = 0;
-		$parser = new PhpSourceInspector();
+		$descriptions = [];
 
 		foreach($roots['roots'] as $root) {
 			$read = $inventory->manifest($root);
@@ -65,9 +66,9 @@ final class PhpSourceHeaderDiagnosticCheck extends AbstractSourceDiagnosticCheck
 				continue;
 			}
 			$name = $read['manifest']['name'];
-			foreach($this->phpFiles($root, $failures, $warnings) as $file) {
+			foreach($this->phpFiles($root, $failures, $warnings, $roots['roots']) as $file) {
 				$inspected++;
-				$this->checkFile($parser, $file, $name, ModuleSourceInventory::relativeFile($root, $file), $failures);
+				$this->checkFile($file, $name, ModuleSourceInventory::relativeFile($root, $file), $failures, $descriptions, $read['manifest']['license'] ?? null);
 			}
 		}
 
@@ -76,85 +77,83 @@ final class PhpSourceHeaderDiagnosticCheck extends AbstractSourceDiagnosticCheck
 			$project = rtrim((string)realpath($this->projectRoot), '/\\');
 			foreach(['index.php', 'bootstrap/Autoloader.php'] as $relative) {
 				$file = $project . '/' . $relative;
-				if(!is_file($file)) continue;
+				if(!is_file($file) || in_array($project, $roots['roots'], true)) continue;
 				$inspected++;
-				$this->checkFile($parser, $file, 'Core', $relative, $failures);
+				$this->checkFile($file, 'Base3Framework', $relative, $failures, $descriptions, 'GPL-3.0-or-later');
 			}
 		}
 		if($this->testRoot !== null && is_dir($this->testRoot)) {
 			$testRoot = rtrim((string)realpath($this->testRoot), '/\\');
-			foreach($this->phpFiles($testRoot, $failures, $warnings) as $file) {
+			$covered = false;
+			foreach($roots['roots'] as $moduleRoot) {
+				if($testRoot === $moduleRoot || str_starts_with($testRoot, $moduleRoot . DIRECTORY_SEPARATOR)) $covered = true;
+			}
+			foreach($covered ? [] : $this->phpFiles($testRoot, $failures, $warnings, $roots['roots']) as $file) {
 				$inspected++;
 				$relative = ltrim(substr($file, strlen($testRoot)), '/\\');
-				$this->checkFile($parser, $file, 'Core', 'test/' . $relative, $failures);
+				$this->checkFile($file, 'Base3Framework', 'test/' . $relative, $failures, $descriptions, 'GPL-3.0-or-later');
+			}
+		}
+
+		foreach($descriptions as $module => $groups) {
+			if(count($groups) < 2) continue;
+			foreach($groups as $locations) {
+				foreach($locations as $location) {
+					$failures[] = $location . ': inconsistent module description in ' . $module;
+				}
 			}
 		}
 
 		return $this->report($failures, $warnings, $inspected);
 	}
 
-	/**
-	 * @param list<string> $failures
-	 */
-	private function checkFile(PhpSourceInspector $parser, string $file, string $module, string $location, array &$failures): void {
-		$source = $parser->inspect($file);
-		if($source['error'] !== null) {
-			$failures[] = $location . ': ' . $source['error'];
-			return;
-		}
-		$hasBase3Namespace = false;
-		foreach($source['namespaces'] as $namespace) {
-			if($namespace === 'Base3' || str_starts_with($namespace, 'Base3\\')) {
-				$hasBase3Namespace = true;
-				break;
-			}
-		}
-		if(!$hasBase3Namespace) return;
+	/* Private methods */
 
-		$sourceText = file_get_contents($file);
-		if($sourceText === false) {
+	private function checkFile(string $file, string $module, string $location, array &$failures, array &$descriptions, mixed $license): void {
+		$text = file_get_contents($file);
+		if($text === false) {
 			$failures[] = $location . ': cannot read PHP header';
 			return;
 		}
-		// Only a banner between the PHP opener and the namespace declaration counts.
-		$namespaceAt = null;
-		$offset = 0;
-		foreach(token_get_all($sourceText) as $token) {
-			if(is_array($token) && $token[0] === T_NAMESPACE) {
-				$namespaceAt = $offset;
-				break;
-			}
-			$offset += strlen(is_array($token) ? $token[1] : $token);
-		}
-		if($namespaceAt === null) {
-			$failures[] = $location . ': cannot locate PHP namespace declaration';
+		$text = str_replace("\r\n", "\n", $text);
+		if(!preg_match('~\A<\?php\s+(?:declare\s*\(\s*strict_types\s*=\s*1\s*\)\s*;\s*)?/\*{6,}\n((?: \*(?: [^\n]+)?\n)+) \*{6,}/~', $text, $match)) {
+			$failures[] = $location . ': missing or malformed BASE3 file header';
 			return;
 		}
-		$opening = substr($sourceText, 0, $namespaceAt);
-		if(!preg_match('~/\*{6,}(.*?)\*{6,}/~s', $opening, $match)) {
-			$failures[] = $location . ': missing BASE3 file header';
+		$lines = explode("\n", rtrim($match[1], "\n"));
+		$paragraphs = explode("\n\n", implode("\n", array_map(static fn(string $line): string => substr($line, 3), $lines)));
+		if(count($paragraphs) !== 4) {
+			$failures[] = $location . ': BASE3 header must contain four paragraphs';
 			return;
 		}
-		$header = $match[1];
-		$owner = $module === 'Core'
-			? 'This file is part of BASE3 Framework.'
-			: 'This file is part of ' . $module . ' for BASE3 Framework.';
-		if(!str_contains($header, $owner)) {
+		$framework = in_array($module, ['Core', 'Base3Framework'], true);
+		$owner = $framework ? 'This file is part of BASE3 Framework.' : 'This file is part of ' . $module . ' for BASE3 Framework.';
+		if($paragraphs[0] !== $owner) {
 			$failures[] = $location . ': header does not belong to ' . $module;
-			return;
 		}
-		foreach(['Developed by Daniel Dahme', 'Licensed under GPL-3.0', 'https://www.gnu.org/licenses/gpl-3.0.en.html'] as $required) {
-			if(!str_contains($header, $required)) {
-				$failures[] = $location . ': incomplete BASE3 file header (' . $required . ')';
-				return;
-			}
+		$description = preg_replace('/\s+/', ' ', trim($paragraphs[1]));
+		if($description === '' || preg_match_all('/[\p{L}\p{N}]+/u', $description) < 3) {
+			$failures[] = $location . ': missing module description';
+		} else {
+			$descriptions[$module][$description][] = $location;
 		}
-		$description = explode('Developed by Daniel Dahme', explode($owner, $header, 2)[1], 2)[0];
-		if(($module === 'Core' && !str_contains($description, 'BASE3 Framework'))
-			|| ($module !== 'Core' && !str_contains($description, $module))
-			|| preg_match_all('/[A-Za-z][A-Za-z0-9-]+/', $description) < 9) {
-			$failures[] = $location . ': missing module-specific description for ' . $module;
+		$terms = explode("\n", $paragraphs[2]);
+		$valid = false;
+		if($license === 'LicenseRef-Proprietary') {
+			$valid = $terms === ['Developed by Daniel Dahme', 'Licensed under LicenseRef-Proprietary'];
+		} elseif(in_array($license, ['GPL-3.0', 'GPL-3.0-only', 'GPL-3.0-or-later'], true)) {
+			$valid = count($terms) === 3 && $terms[0] === 'Developed by Daniel Dahme'
+				&& in_array($terms[1], ['Licensed under GPL-3.0', 'Licensed under ' . $license], true)
+				&& $terms[2] === 'https://www.gnu.org/licenses/gpl-3.0.en.html';
+		}
+		if(!$valid) {
+			$failures[] = $location . ': invalid developer attribution or license paragraph';
+		}
+		$links = $framework
+			? "https://base3.de\nhttps://github.com/ddbase3/Base3Framework"
+			: 'https://base3.de/v/' . strtolower($module) . "\nhttps://github.com/ddbase3/" . $module;
+		if($paragraphs[3] !== $links) {
+			$failures[] = $location . ': invalid BASE3 or GitHub links';
 		}
 	}
-
 }

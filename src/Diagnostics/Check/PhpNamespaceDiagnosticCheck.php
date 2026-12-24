@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -25,7 +25,9 @@ use Base3\CoreFoundation\Diagnostics\Inspection\ModuleSourceInventory;
 use Base3\CoreFoundation\Diagnostics\Inspection\PhpSourceInspector;
 use Base3\Core\Diagnostics\Scope\InstallationDiagnosticScope;
 
-/** Read-only namespace verification of all first-party PHP sources, tests and entry files. */
+/**
+ * Read-only namespace verification of all first-party PHP sources, tests and entry files.
+ */
 final class PhpNamespaceDiagnosticCheck extends AbstractSourceDiagnosticCheck {
 
 	private readonly ?string $testRoot;
@@ -72,7 +74,7 @@ final class PhpNamespaceDiagnosticCheck extends AbstractSourceDiagnosticCheck {
 		foreach($modules as $name => $module) {
 			$root = $module['root'];
 			$prefix = $module['namespace'];
-			foreach($this->phpFiles($root, $failures, $warnings) as $file) {
+			foreach($this->phpFiles($root, $failures, $warnings, $roots['roots']) as $file) {
 				$inspected++;
 				$relative = ltrim(substr($file, strlen(rtrim($root, '/\\'))), '/\\');
 				$location = ModuleSourceInventory::relativeFile($root, $file);
@@ -86,14 +88,18 @@ final class PhpNamespaceDiagnosticCheck extends AbstractSourceDiagnosticCheck {
 			$project = rtrim((string)realpath($this->projectRoot), '/\\');
 			foreach(['index.php', 'bootstrap/Autoloader.php'] as $relative) {
 				$file = $project . '/' . $relative;
-				if(!is_file($file)) continue;
+				if(!is_file($file) || in_array($project, $roots['roots'], true)) continue;
 				$inspected++;
 				$this->checkFile($parser->inspect($file), $relative, $relative, 'Base3', $modules, $failures, $warnings, false);
 			}
 		}
 		if($this->testRoot !== null && is_dir($this->testRoot)) {
 			$testRoot = rtrim((string)realpath($this->testRoot), '/\\');
-			foreach($this->phpFiles($testRoot, $failures, $warnings) as $file) {
+			$covered = false;
+			foreach($roots['roots'] as $moduleRoot) {
+				if($testRoot === $moduleRoot || str_starts_with($testRoot, $moduleRoot . DIRECTORY_SEPARATOR)) $covered = true;
+			}
+			foreach($covered ? [] : $this->phpFiles($testRoot, $failures, $warnings, $roots['roots']) as $file) {
 				$inspected++;
 				$relative = ltrim(substr($file, strlen($testRoot)), '/\\');
 				$this->checkFile($parser->inspect($file), $relative, 'test/' . $relative, 'Base3', $modules, $failures, $warnings, false);

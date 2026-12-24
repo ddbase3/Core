@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -23,7 +23,9 @@ use Base3\CoreFoundation\Diagnostics\Dto\DiagnosticCheckResult;
 use Base3\Core\Diagnostics\Scope\InstallationDiagnosticScope;
 use Base3\CoreFoundation\Module\ModuleDependencyGraph;
 
-/** Validates the deployed module manifests and declared hard dependencies. */
+/**
+ * Validates the deployed module manifests and declared hard dependencies.
+ */
 final class ModuleManifestDiagnosticCheck extends AbstractSourceDiagnosticCheck {
 
 	public static function getName(): string {

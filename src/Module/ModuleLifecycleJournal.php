@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -27,7 +27,9 @@ use RuntimeException;
 final class ModuleLifecycleJournal {
 	public function __construct(private readonly string $file) {}
 
-	/** @return array<string,array> Lifecycle records; missing file is a legacy installation */
+	/**
+	 * @return array<string,array> Lifecycle records; missing file is a legacy installation
+	 */
 	public function read(): array {
 		if (is_link($this->file)) throw new RuntimeException('Lifecycle journal must not be a symbolic link.');
 		if (!file_exists($this->file)) return [];

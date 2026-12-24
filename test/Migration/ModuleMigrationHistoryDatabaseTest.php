@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -27,7 +27,9 @@ use Base3\CoreFoundation\Migration\Api\IDatabaseMigrationProvider;
 use Base3\CoreFoundation\Migration\Exception\MigrationException;
 use PHPUnit\Framework\TestCase;
 
-/** Run only against a fresh dedicated base3_test_* MySQL/MariaDB database. */
+/**
+ * Run only against a fresh dedicated base3_test_* MySQL/MariaDB database.
+ */
 final class ModuleMigrationHistoryDatabaseTest extends TestCase {
 	public function testOwnedSchemaCanBeReinstalledWithoutResettingUnrelatedProvider(): void {
 		$name = getenv('BASE3_LIFECYCLE_TEST_DB');

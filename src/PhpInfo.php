@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -36,7 +36,7 @@ class PhpInfo implements IOutput, IHelp {
 
 	public function getOutput(string $out = 'html', bool $final = false): string {
 
-                if (!getenv('DEBUG')) return '';
+				if (!getenv('DEBUG')) return '';
 
 		return (string)phpinfo();
 	}

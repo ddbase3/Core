@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -26,10 +26,14 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use Throwable;
 
-/** Checks the existence and key completeness of each module-owned language catalog. */
+/**
+ * Checks the existence and key completeness of each module-owned language catalog.
+ */
 final class TranslationCatalogDiagnosticCheck extends AbstractSourceDiagnosticCheck {
 
-	/** Baseline languages. Extend here when the framework adds a supported language. */
+	/**
+	 * Baseline languages. Extend here when the framework adds a supported language.
+	 */
 	private const REQUIRED_LANGUAGES = ['ar', 'bg', 'de', 'en', 'es', 'fr', 'hi', 'it', 'pl', 'pt', 'ru', 'zh'];
 
 	public static function getName(): string {
@@ -80,7 +84,9 @@ final class TranslationCatalogDiagnosticCheck extends AbstractSourceDiagnosticCh
 		return $this->report($failures, $warnings, $inspected);
 	}
 
-	/** @param list<string> $failures */
+	/**
+	 * @param list<string> $failures
+	 */
 	private function inspectGroup(string $directory, string $label, array &$failures): void {
 		$files = glob($directory . '/*.ini') ?: [];
 		sort($files, SORT_STRING);

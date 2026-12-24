@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -23,7 +23,9 @@ use Base3\CoreFoundation\Authorization\Dto\AuthorizationDecision;
 use Base3\CoreFoundation\Authorization\Dto\AuthorizationRequest;
 use InvalidArgumentException;
 
-/** Deliberately denies access when no native authority is configured. */
+/**
+ * Deliberately denies access when no native authority is configured.
+ */
 final class NoAuthorizationService implements IAuthorizationService {
 
 	public function getDefaultAuthority(): string { return 'unconfigured'; }

@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -64,7 +64,7 @@ class MvcView implements IMvcView {
 	/**
 	 * Das Template-File laden und zurückgeben
 	 *
-	 * @param string $tpl Der Name des Template-Files (falls es nicht vorher 
+	 * @param string $tpl Der Name des Template-Files (falls es nicht vorher
 	 * 						über steTemplate() zugewiesen wurde).
 	 * @return string Der Output des Templates.
 	 */
@@ -81,12 +81,12 @@ class MvcView implements IMvcView {
 
 		// Der Output des Scripts wird n einen Buffer gespeichert, d.h. nicht gleich ausgegeben.
 		ob_start();
-				
+
 		// Das Template-File wird eingebunden und dessen Ausgabe in $output gespeichert.
 		include $file;
 		$output = ob_get_contents();
 		ob_end_clean();
-			
+
 		// Output zurückgebe
 		return $output;
 	}

@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -25,7 +25,7 @@ class BootstrapLoggingHookListener extends AbstractHookListener {
 	public function isActive(): bool {
 		return false;
 	}
-    
+
 	// Gibt an, welche Hooks wir abonnieren und mit welcher Priorität
 	public static function getSubscribedHooks(): array {
 		return [

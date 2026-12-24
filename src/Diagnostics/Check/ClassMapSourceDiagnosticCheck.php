@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -24,7 +24,9 @@ use Base3\CoreFoundation\Diagnostics\Inspection\ModuleSourceInventory;
 use Base3\CoreFoundation\Diagnostics\Inspection\PhpSourceInspector;
 use Base3\Core\Diagnostics\Scope\InstallationDiagnosticScope;
 
-/** Inspects classmap source preconditions without generating or loading a class map. */
+/**
+ * Inspects classmap source preconditions without generating or loading a class map.
+ */
 final class ClassMapSourceDiagnosticCheck extends AbstractSourceDiagnosticCheck {
 
 	public static function getName(): string {

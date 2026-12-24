@@ -9,7 +9,7 @@
  * integrate as a subsystem within a host system.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
  * https://base3.de
@@ -22,7 +22,9 @@ use Base3\CoreFoundation\Diagnostics\Base\AbstractSourceDiagnosticCheck;
 use Base3\CoreFoundation\Diagnostics\Dto\DiagnosticCheckResult;
 use Base3\Core\Diagnostics\Scope\InstallationDiagnosticScope;
 
-/** Checks required repository-root documents for all inspectable BASE3 modules. */
+/**
+ * Checks required repository-root documents for all inspectable BASE3 modules.
+ */
 final class RequiredModuleFilesDiagnosticCheck extends AbstractSourceDiagnosticCheck {
 
 	private const REQUIRED_FILES = ['README.md', 'PRIVACY.md', 'LICENSE'];
