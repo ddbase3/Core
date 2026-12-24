@@ -70,8 +70,6 @@ final class LegacyMigrationDiagnosticCheck extends AbstractSourceDiagnosticCheck
 			return new DiagnosticCheckResult(DiagnosticCheckResult::NOT_APPLICABLE, 'not_applicable', ['inspected' => 0]);
 		}
 		$legacyCount = count($legacy);
-		$sample = implode('; ', array_slice($legacy, 0, 4));
-		if($legacyCount > 4) $sample .= '; ... (' . ($legacyCount - 4) . ' more)';
 		if($failures) {
 			$status = DiagnosticCheckResult::FAILED;
 		} elseif($warnings || $legacyCount > 0) {
@@ -79,13 +77,12 @@ final class LegacyMigrationDiagnosticCheck extends AbstractSourceDiagnosticCheck
 		} else {
 			$status = DiagnosticCheckResult::PASSED;
 		}
-		if($failures) $sample = implode('; ', array_slice($failures, 0, 3)) . ($sample === '' ? '' : '; ' . $sample);
-		if($warnings) $sample .= ($sample === '' ? '' : '; ') . implode('; ', array_slice($warnings, 0, 2));
+		$sample = implode('; ', array_merge($failures, $warnings, $legacy));
 		$sample = (string)preg_replace('/[<>&"\x00-\x1F\x7F]/u', '?', $sample);
 		return new DiagnosticCheckResult(
 			$status,
 			$status,
-			['inspected' => $inspected, 'legacy' => $legacyCount, 'failed' => count($failures), 'warning' => count($warnings), 'unverifiable' => count($warnings), 'sample' => substr($sample, 0, 850)],
+			['inspected' => $inspected, 'legacy' => $legacyCount, 'failed' => count($failures), 'warning' => count($warnings), 'unverifiable' => count($warnings), 'sample' => $sample],
 			$status === DiagnosticCheckResult::PASSED ? '' : 'remediation',
 			['inspected' => $inspected, 'legacy' => $legacyCount, 'failed' => count($failures), 'unverifiable' => count($warnings)],
 			['failures' => $failures, 'warnings' => $warnings, 'legacy' => $legacy]

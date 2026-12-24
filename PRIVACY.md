@@ -62,4 +62,4 @@ authorizing mutations and defining data retention, deletion and auditing.
 
 ### Complete diagnostic findings
 
-Source diagnostics retain all categorized findings in the diagnostic result, independently of the compact message preview. Findings must exclude personal data, secrets and sensitive content. The authorized diagnostics response and user-initiated JSON clipboard export include these findings; no new persistent storage or external recipient is introduced.
+Source diagnostics retain all categorized findings in the diagnostic result, and the full diagnostic message. Only the ClientStack presentation preview is shortened; the JSON report retains the complete message. Findings must exclude personal data, secrets and sensitive content. The authorized diagnostics response and user-initiated JSON clipboard export include these findings; no new persistent storage or external recipient is introduced.
