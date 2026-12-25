@@ -31,6 +31,16 @@ class SessionAuth extends AbstractAuth implements ICheck {
 	 */
 	public function __construct(private ISession $session, private readonly ?\Closure $nativeId = null) {}
 
+	/**
+	 * Existing session identity fields, used only to detect changes on resume.
+	 * No account is authenticated or granted permissions by this comparison.
+	 * @return array{mixed,mixed}
+	 */
+	public static function getSessionBinding(): array {
+		$authentication = $_SESSION['authentication'] ?? [];
+		return [$authentication['userid'] ?? null, $authentication['native_id'] ?? null];
+	}
+
 	// Implementation of IBase
 
 	public static function getName(): string {

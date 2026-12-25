@@ -34,6 +34,14 @@ class NoSession implements ISession {
 		return false;
 	}
 
+	public function release(): bool {
+		return true;
+	}
+
+	public function withSession(callable $work): mixed {
+		throw new \RuntimeException('No session is available.');
+	}
+
 	public function destroy(): bool {
 		return false;
 	}

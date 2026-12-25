@@ -30,6 +30,15 @@ class MysqlDatabase extends AbstractDatabase implements ICheck {
 
 	private ?\mysqli $connection = null;
 	private bool $connected = false;
+	private bool $transactionActive = false;
+	private float $lastActivity = 0.0;
+	private int $lastAffectedRows = 0;
+	private int|string $lastInsertId = 0;
+	private int $lastErrorNumber = 0;
+	private string $lastErrorMessage = '';
+
+	private const LOST_CONNECTION_CODES = [2006, 2013, 2055, 4031];
+	private const PROBE_IDLE_SECONDS = 1.0;
 
 	private ?string $host;
 	private ?string $user;
@@ -63,60 +72,154 @@ class MysqlDatabase extends AbstractDatabase implements ICheck {
 		return new self(new ArrayConfiguration($data));
 	}
 
+	/** @inheritDoc */
 	public function connect(): void {
-		if ($this->connected) return;
+		if ($this->connection !== null && $this->connected) {
+			if ($this->transactionActive || $this->connectionScopeDepth > 0) return;
+			if (hrtime(true) / 1e9 - $this->lastActivity < self::PROBE_IDLE_SECONDS) return;
+			if ($this->probeConnection()) return;
+		}
+		if ($this->transactionActive || $this->connectionScopeDepth > 0) {
+			throw new \RuntimeException('Pinned MySQL connection was lost.');
+		}
 		if (empty($this->host) || empty($this->user) || empty($this->pass) || empty($this->name)) return;
 
-		$this->connection = new \mysqli($this->host, $this->user, $this->pass, $this->name);
-		if ($this->connection->connect_errno) return;
-
-		$this->connection->set_charset('utf8mb4');
+		$connection = new \mysqli($this->host, $this->user, $this->pass, $this->name);
+		if ($connection->connect_errno) return;
+		try {
+			if (!$connection->set_charset('utf8mb4')) throw new \RuntimeException('MySQL charset setup failed.');
+		} catch (\Throwable $e) {
+			$connection->close();
+			throw $e;
+		}
+		$this->connection = $connection;
 		$this->connected = true;
+		$this->lastActivity = hrtime(true) / 1e9;
 	}
 
 	public function connected(): bool {
-		return $this->connected;
+		return $this->connected && $this->connection !== null;
 	}
 
 	public function disconnect(): void {
+		if ($this->connectionScopeDepth > 0) throw new \RuntimeException('Cannot close a scoped MySQL connection.');
+		$this->invalidateConnection();
+		$this->transactionActive = false;
+	}
+
+	public function withConnectionScope(callable $work): mixed {
+		return $this->runConnectionScope($work);
+	}
+
+	/** A probe is never an application query; it does not replace query metadata. */
+	private function probeConnection(): bool {
+		try {
+			$result = $this->connection->query('SELECT 1');
+			if ($result instanceof \mysqli_result) {
+				$result->free();
+				$this->lastActivity = hrtime(true) / 1e9;
+				return true;
+			}
+			$code = $this->connection->errno;
+			if (!in_array($code, self::LOST_CONNECTION_CODES, true)) {
+				throw new \RuntimeException('MySQL connection probe failed: ' . $code);
+			}
+		} catch (\mysqli_sql_exception $e) {
+			if (!in_array($e->getCode(), self::LOST_CONNECTION_CODES, true)) throw $e;
+		}
+		$this->invalidateConnection();
+		return false;
+	}
+
+	private function invalidateConnection(): void {
+		$connection = $this->connection;
+		$this->connection = null;
 		$this->connected = false;
-		if ($this->connection) $this->connection->close();
+		if ($connection !== null) $connection->close();
+	}
+
+	private function requireConnection(): \mysqli {
+		$this->connect();
+		if (!$this->connected()) throw new \RuntimeException('MySQL connection not available.');
+		return $this->connection;
+	}
+
+	/** Execute exactly once; a transport failure makes the outcome uncertain. */
+	private function executeQuery(string $query): \mysqli_result|bool {
+		$connection = $this->requireConnection();
+		try {
+			$result = $connection->query($query);
+			$this->captureQueryState($connection);
+			if ($result === false && in_array($this->lastErrorNumber, self::LOST_CONNECTION_CODES, true)) {
+				$this->invalidateConnection();
+				throw new \RuntimeException($this->lastErrorMessage, $this->lastErrorNumber);
+			}
+			return $result;
+		} catch (\mysqli_sql_exception $e) {
+			$this->lastErrorNumber = $e->getCode();
+			$this->lastErrorMessage = $e->getMessage();
+			$this->lastAffectedRows = -1;
+			$this->lastInsertId = 0;
+			if (in_array($e->getCode(), self::LOST_CONNECTION_CODES, true)) $this->invalidateConnection();
+			throw $e;
+		}
+	}
+
+	private function captureQueryState(\mysqli $connection): void {
+		$this->lastActivity = hrtime(true) / 1e9;
+		$this->lastAffectedRows = (int)$connection->affected_rows;
+		$this->lastInsertId = $connection->insert_id;
+		$this->lastErrorNumber = $connection->errno;
+		$this->lastErrorMessage = $connection->error;
 	}
 
 	public function beginTransaction(): void {
-		$this->connect();
-		if (!$this->connection) throw new \RuntimeException("MySQL connection not available.");
-
-		// mysqli will disable autocommit for the transaction scope internally.
-		if (!$this->connection->begin_transaction()) {
-			throw new \RuntimeException("Failed to begin transaction: " . $this->connection->error);
-		}
+		$connection = $this->requireConnection();
+		$this->transactionOperation($connection, 'begin_transaction');
+		$this->transactionActive = true;
 	}
 
 	public function commit(): void {
-		$this->connect();
-		if (!$this->connection) throw new \RuntimeException("MySQL connection not available.");
-
-		if (!$this->connection->commit()) {
-			throw new \RuntimeException("Failed to commit transaction: " . $this->connection->error);
-		}
+		if (!$this->connected()) throw new \RuntimeException('Original MySQL transaction connection is unavailable.');
+		$this->transactionOperation($this->connection, 'commit');
+		$this->transactionActive = false;
 	}
 
 	public function rollback(): void {
-		$this->connect();
-		if (!$this->connection) throw new \RuntimeException("MySQL connection not available.");
+		try {
+			if (!$this->connected()) throw new \RuntimeException('Original MySQL transaction connection is unavailable.');
+			$this->transactionOperation($this->connection, 'rollback');
+		} catch (\Throwable $e) {
+			// A failed rollback must never let a potentially open transaction escape.
+			$this->invalidateConnection();
+			throw $e;
+		} finally {
+			$this->transactionActive = false;
+		}
+	}
 
-		if (!$this->connection->rollback()) {
-			throw new \RuntimeException("Failed to rollback transaction: " . $this->connection->error);
+	private function transactionOperation(\mysqli $connection, string $operation): void {
+		try {
+			$success = $connection->$operation();
+			$this->captureQueryState($connection);
+			if (!$success) {
+				if (in_array($this->lastErrorNumber, self::LOST_CONNECTION_CODES, true)) $this->invalidateConnection();
+				throw new \RuntimeException('MySQL transaction operation failed: ' . $operation, $this->lastErrorNumber);
+			}
+		} catch (\mysqli_sql_exception $e) {
+			$this->lastErrorNumber = $e->getCode();
+			$this->lastErrorMessage = $e->getMessage();
+			if (in_array($e->getCode(), self::LOST_CONNECTION_CODES, true)) $this->invalidateConnection();
+			throw $e;
 		}
 	}
 
 	public function nonQuery(string $query): void {
-		$this->connection->query($query);
+		$this->executeQuery($query);
 	}
 
 	public function scalarQuery(string $query): mixed {
-		$result = $this->connection->query($query);
+		$result = $this->executeQuery($query);
 		if (!$result || !$result->num_rows) return null;
 		if ($row = $result->fetch_array(MYSQLI_NUM)) {
 			$result->free();
@@ -126,7 +229,7 @@ class MysqlDatabase extends AbstractDatabase implements ICheck {
 	}
 
 	public function singleQuery(string $query): ?array {
-		$result = $this->connection->query($query);
+		$result = $this->executeQuery($query);
 		if (!$result || !$result->num_rows) return null;
 		if ($row = $result->fetch_assoc()) {
 			$result->free();
@@ -137,7 +240,7 @@ class MysqlDatabase extends AbstractDatabase implements ICheck {
 
 	public function &listQuery(string $query): array {
 		$list = [];
-		$result = $this->connection->query($query);
+		$result = $this->executeQuery($query);
 		if (!$result || !$result->num_rows) return $list;
 		while ($row = $result->fetch_array(MYSQLI_NUM)) $list[] = $row[0];
 		$result->free();
@@ -146,7 +249,7 @@ class MysqlDatabase extends AbstractDatabase implements ICheck {
 
 	public function &multiQuery(string $query): array {
 		$rows = [];
-		$result = $this->connection->query($query);
+		$result = $this->executeQuery($query);
 		if (!$result || !$result->num_rows) return $rows;
 		while ($row = $result->fetch_assoc()) $rows[] = $row;
 		$result->free();
@@ -154,34 +257,31 @@ class MysqlDatabase extends AbstractDatabase implements ICheck {
 	}
 
 	public function affectedRows(): int {
-		return $this->connection->affected_rows;
+		return $this->lastAffectedRows;
 	}
 
 	public function insertId(): int|string {
-		return $this->connection->insert_id;
+		return $this->lastInsertId;
 	}
 
 	public function escape(string $str): string {
-		return $this->connection->real_escape_string($str);
+		return $this->requireConnection()->real_escape_string($str);
 	}
 
 	public function isError(): bool {
-		return $this->connection->error !== '';
+		return $this->lastErrorNumber !== 0;
 	}
 
 	public function errorNumber(): int {
-		return $this->connection->errno;
+		return $this->lastErrorNumber;
 	}
 
 	public function errorMessage(): string {
-		return $this->connection->error;
+		return $this->lastErrorMessage;
 	}
 
 	public function checkDependencies() {
-		return [
-			"mysql_connected" => $this->connect() || $this->connection
-				? ($this->connection->connect_errno ? $this->connection->connect_error : "Ok")
-				: "Not connected"
-		];
+		$this->connect();
+		return ["mysql_connected" => $this->connected() ? "Ok" : "Not connected"];
 	}
 }

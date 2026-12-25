@@ -36,6 +36,8 @@ final class NestedSetFakeDatabase implements IDatabase {
 	private array $snapshot = [];
 	private int $nextId = 0;
 	private bool $transaction = false;
+	public function withConnectionScope(callable $work): mixed { return $work(); }
+
 
 	public function connect(): void {}
 	public function connected(): bool { return true; }

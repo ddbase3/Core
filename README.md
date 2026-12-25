@@ -62,3 +62,18 @@ pretty-URL depth. Deployment-specific asset publication remains an
 ### Complete diagnostic findings
 
 Source diagnostics retain all categorized findings in the diagnostic result, and the full diagnostic message. Only the ClientStack presentation preview is shortened; the JSON report retains the complete message. Findings must exclude personal data, secrets and sensitive content. The authorized diagnostics response and user-initiated JSON clipboard export include these findings; no new persistent storage or external recipient is introduced.
+
+## Long-running request lifecycle
+
+The MySQL driver probes idle connections before dispatching new work outside transactions and connection scopes, and reconnects only when known lost. A failed application statement is never replayed. Commit and rollback use the original connection; an uncertain commit is reported as a failure. The PostgreSQL driver checks known connection status, pins scoped work and rejects enabled PHP PostgreSQL automatic reset. A first statement failure on a previously undetected lost PostgreSQL connection is surfaced, not replayed. Use `withConnectionScope()` for session variables, temporary tables, advisory locks and other connection-local state. Database migration locks are held inside such a scope.
+
+Native PHP sessions can be saved and unlocked before response streaming and reopened in short scopes on the same established session ID. Cookie and cache headers are suppressed for subsequent openings within the current request; strict-mode resume and the existing authentication binding reject changed identity. Custom session handlers must support identity validation and actual locking. Release must occur before output. A host whose handler cannot resume safely must reject that operation.
+
+From the application root, against a staging installation with the same PHP version and configured MySQL/MariaDB:
+
+```sh
+php plugin/Core/test/Database/MysqlConnectionLifecycleSmoke.php
+php plugin/Core/test/Session/NativeSessionLifecycleSmoke.php
+```
+
+The MySQL smoke uses session-local timeout changes, temporary SQL state and a unique advisory lock, not permanent tables. It needs permission to create a temporary table. The session smoke uses a private temporary directory and a separate PHP process. These tests complement the existing PHPUnit suites and real parallel HTTP tests.

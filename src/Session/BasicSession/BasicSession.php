@@ -28,26 +28,11 @@ class BasicSession extends AbstractSession {
 	) {}
 
 	public function start(): bool {
-		if ($this->isStarted) {
-			return true;
-		}
-
-		if (PHP_SAPI === 'cli') {
-			return false;
-		}
-
-		$config = array_merge([
-			"extensions" => [],
-			"cookiedomain" => ""
-		], $this->configuration->get('session') ?? []);
-
-		if (session_status() === PHP_SESSION_NONE) {
-			if (!session_start()) {
-				return false;
-			}
-		}
-
-		$this->isStarted = true;
-		return true;
+		return $this->startNativeSession();
 	}
+
+	protected function resumeIdentityBinding(): mixed {
+		return \Base3\Core\Accesscontrol\Authentication\SessionAuth::getSessionBinding();
+	}
+
 }

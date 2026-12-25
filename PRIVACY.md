@@ -63,3 +63,9 @@ authorizing mutations and defining data retention, deletion and auditing.
 ### Complete diagnostic findings
 
 Source diagnostics retain all categorized findings in the diagnostic result, and the full diagnostic message. Only the ClientStack presentation preview is shortened; the JSON report retains the complete message. Findings must exclude personal data, secrets and sensitive content. The authorized diagnostics response and user-initiated JSON clipboard export include these findings; no new persistent storage or external recipient is introduced.
+
+## Long-running request lifecycle
+
+The MySQL liveness probe sends only SELECT 1 to the existing configured database. Reconnection uses the same configured endpoint and credentials and does not replay application SQL. Scope pinning protects existing connection-local locks. No additional recipients, storage areas or retention changes are introduced.
+
+Native session release saves existing values to the configured handler earlier in the request, allowing other requests to acquire the lock. Short reopen operations reload current data; the established ID and existing authentication identity fields are retained in request memory for comparison only, not a new identity store. No new cookie is sent for a resume. Hosts must verify their own session handler, strict ID validation, access controls and session expiry/deletion behavior. This is not a mechanism to revoke all already authorized in-flight actions.

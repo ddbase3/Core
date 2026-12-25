@@ -58,48 +58,52 @@ final class DatabaseMigrationRunner implements IModuleMigrationRunner {
 	}
 
 	private function run(bool $failIfLockBusy): void {
-		$this->repository->ensureReady();
+		$this->database->withConnectionScope(function() use ($failIfLockBusy) {
+			$this->repository->ensureReady();
 
-		if (!$this->lock->acquire(self::LOCK_NAME)) {
-			if ($failIfLockBusy) {
-				throw new MigrationException('Database migrations are already running.');
+			if (!$this->lock->acquire(self::LOCK_NAME)) {
+				if ($failIfLockBusy) {
+					throw new MigrationException('Database migrations are already running.');
+				}
+
+				return;
 			}
 
-			return;
-		}
-
-		try {
-			$this->runActiveProviders($failIfLockBusy);
-		} finally {
-			if ($failIfLockBusy) $this->forceReleaseLock();
-			else $this->releaseLock();
-		}
+			try {
+				$this->runActiveProviders($failIfLockBusy);
+			} finally {
+				if ($failIfLockBusy) $this->forceReleaseLock();
+				else $this->releaseLock();
+			}
+		});
 	}
 
 	public function forgetRemovedProviders(string $module, array $providers): void {
 		if (!$providers) return;
-		$owned = [];
-		foreach ($this->classMap->getInstancesByAppInterface($module, IDatabaseMigrationProvider::class, true) as $provider) {
-			if (!$provider instanceof IDatabaseMigrationProvider) throw new MigrationException('Unresolvable migration provider.');
-			$owned[] = $provider::getName();
-		}
-		$all = [];
-		foreach ($this->classMap->getInstancesByInterface(IDatabaseMigrationProvider::class) as $provider) {
-			if (!$provider instanceof IDatabaseMigrationProvider) throw new MigrationException('Unresolvable migration provider.');
-			$all[] = $provider::getName();
-		}
-		foreach ($providers as $name) {
-			if (!in_array($name, $owned, true) || count(array_keys($all, $name, true)) !== 1) {
-				throw new MigrationException('Migration history is not uniquely owned by the selected module.');
+		$this->database->withConnectionScope(function() use ($module, $providers) {
+			$owned = [];
+			foreach ($this->classMap->getInstancesByAppInterface($module, IDatabaseMigrationProvider::class, true) as $provider) {
+				if (!$provider instanceof IDatabaseMigrationProvider) throw new MigrationException('Unresolvable migration provider.');
+				$owned[] = $provider::getName();
 			}
-		}
-		$this->repository->ensureReady();
-		if (!$this->lock->acquire(self::LOCK_NAME)) throw new MigrationException('Database migrations are already running.');
-		try {
-			$this->repository->forgetProviders($providers);
-		} finally {
-			$this->forceReleaseLock();
-		}
+			$all = [];
+			foreach ($this->classMap->getInstancesByInterface(IDatabaseMigrationProvider::class) as $provider) {
+				if (!$provider instanceof IDatabaseMigrationProvider) throw new MigrationException('Unresolvable migration provider.');
+				$all[] = $provider::getName();
+			}
+			foreach ($providers as $name) {
+				if (!in_array($name, $owned, true) || count(array_keys($all, $name, true)) !== 1) {
+					throw new MigrationException('Migration history is not uniquely owned by the selected module.');
+				}
+			}
+			$this->repository->ensureReady();
+			if (!$this->lock->acquire(self::LOCK_NAME)) throw new MigrationException('Database migrations are already running.');
+			try {
+				$this->repository->forgetProviders($providers);
+			} finally {
+				$this->forceReleaseLock();
+			}
+		});
 	}
 
 	private function forceReleaseLock(): void {

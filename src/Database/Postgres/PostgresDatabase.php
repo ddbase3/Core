@@ -34,6 +34,7 @@ class PostgresDatabase extends AbstractDatabase implements ICheck {
 	 */
 	private mixed $connection = null;
 	private bool $connected = false;
+	private bool $transactionActive = false;
 
 	private ?string $host;
 	private ?string $user;
@@ -68,11 +69,18 @@ class PostgresDatabase extends AbstractDatabase implements ICheck {
 	}
 
 	public function connect(): void {
-		if ($this->connected) return;
+		// PHP's optional pg_query auto-reset can replay an uncertain statement.
+		// Reject this deployment setting rather than changing it process-wide.
+		if ((int)ini_get('pgsql.auto_reset_persistent') !== 0) {
+			throw new \RuntimeException('PostgreSQL automatic connection reset must be disabled.');
+		}
+		if ($this->connected()) return;
+		if ($this->transactionActive || $this->connectionScopeDepth > 0) throw new \RuntimeException('Pinned PostgreSQL connection was lost.');
+		if ($this->connection) $this->disconnect();
 		if (empty($this->host) || empty($this->user) || empty($this->pass) || empty($this->name)) return;
 
 		$dsn = "host={$this->host} dbname={$this->name} user={$this->user} password={$this->pass}";
-		$this->connection = pg_connect($dsn);
+		$this->connection = pg_connect($dsn, PGSQL_CONNECT_FORCE_NEW);
 
 		if ($this->connection === false) {
 			$this->connection = null;
@@ -83,10 +91,16 @@ class PostgresDatabase extends AbstractDatabase implements ICheck {
 	}
 
 	public function connected(): bool {
-		return $this->connected;
+		return $this->connected && $this->connection !== null && pg_connection_status($this->connection) === PGSQL_CONNECTION_OK;
 	}
 
 	public function disconnect(): void {
+		if ($this->connectionScopeDepth > 0) throw new \RuntimeException('Cannot close a scoped PostgreSQL connection.');
+		$this->transactionActive = false;
+		$this->invalidateConnection();
+	}
+
+	private function invalidateConnection(): void {
 		if ($this->connection) {
 			@pg_close($this->connection);
 		}
@@ -94,44 +108,62 @@ class PostgresDatabase extends AbstractDatabase implements ICheck {
 		$this->connected = false;
 	}
 
+	public function withConnectionScope(callable $work): mixed {
+		return $this->runConnectionScope($work);
+	}
+
 	public function beginTransaction(): void {
 		$this->connect();
 		if (!$this->connection) throw new \RuntimeException("PostgreSQL connection not available.");
 
-		$result = pg_query($this->connection, "BEGIN");
+		$result = $this->queryOnce("BEGIN");
 		if ($result === false) {
 			throw new \RuntimeException("Failed to begin transaction: " . (string)pg_last_error($this->connection));
 		}
 		pg_free_result($result);
+		$this->transactionActive = true;
 	}
 
 	public function commit(): void {
-		$this->connect();
-		if (!$this->connection) throw new \RuntimeException("PostgreSQL connection not available.");
+		if (!$this->connected()) throw new \RuntimeException("PostgreSQL connection not available.");
 
-		$result = pg_query($this->connection, "COMMIT");
+		$result = $this->queryOnce("COMMIT");
 		if ($result === false) {
 			throw new \RuntimeException("Failed to commit transaction: " . (string)pg_last_error($this->connection));
 		}
 		pg_free_result($result);
+		$this->transactionActive = false;
 	}
 
 	public function rollback(): void {
-		$this->connect();
-		if (!$this->connection) throw new \RuntimeException("PostgreSQL connection not available.");
-
-		$result = pg_query($this->connection, "ROLLBACK");
-		if ($result === false) {
-			throw new \RuntimeException("Failed to rollback transaction: " . (string)pg_last_error($this->connection));
+		try {
+			if (!$this->connected()) throw new \RuntimeException("PostgreSQL connection not available.");
+			$result = $this->queryOnce("ROLLBACK");
+			if ($result === false) {
+				throw new \RuntimeException("Failed to rollback transaction: " . (string)pg_last_error($this->connection));
+			}
+			pg_free_result($result);
+		} catch (\Throwable $e) {
+			$this->invalidateConnection();
+			throw $e;
+		} finally {
+			$this->transactionActive = false;
 		}
-		pg_free_result($result);
+	}
+
+	/** Dispatch without automatic replay, including for pinned transactions. */
+	private function queryOnce(string $query): mixed {
+		if ((int)ini_get('pgsql.auto_reset_persistent') !== 0) {
+			throw new \RuntimeException('PostgreSQL automatic connection reset must be disabled.');
+		}
+		return pg_query($this->connection, $query);
 	}
 
 	public function nonQuery(string $query): void {
 		$this->connect();
 		if (!$this->connection) throw new \RuntimeException("PostgreSQL connection not available.");
 
-		$result = pg_query($this->connection, $query);
+		$result = $this->queryOnce($query);
 		if ($result === false) {
 			throw new \RuntimeException("PostgreSQL nonQuery failed: " . (string)pg_last_error($this->connection));
 		}
@@ -142,7 +174,7 @@ class PostgresDatabase extends AbstractDatabase implements ICheck {
 		$this->connect();
 		if (!$this->connection) throw new \RuntimeException("PostgreSQL connection not available.");
 
-		$result = pg_query($this->connection, $query);
+		$result = $this->queryOnce($query);
 		if ($result === false) {
 			throw new \RuntimeException("PostgreSQL scalarQuery failed: " . (string)pg_last_error($this->connection));
 		}
@@ -162,7 +194,7 @@ class PostgresDatabase extends AbstractDatabase implements ICheck {
 		$this->connect();
 		if (!$this->connection) throw new \RuntimeException("PostgreSQL connection not available.");
 
-		$result = pg_query($this->connection, $query);
+		$result = $this->queryOnce($query);
 		if ($result === false) {
 			throw new \RuntimeException("PostgreSQL singleQuery failed: " . (string)pg_last_error($this->connection));
 		}
@@ -183,7 +215,7 @@ class PostgresDatabase extends AbstractDatabase implements ICheck {
 		if (!$this->connection) throw new \RuntimeException("PostgreSQL connection not available.");
 
 		$list = [];
-		$result = pg_query($this->connection, $query);
+		$result = $this->queryOnce($query);
 
 		if ($result === false) {
 			throw new \RuntimeException("PostgreSQL listQuery failed: " . (string)pg_last_error($this->connection));
@@ -202,7 +234,7 @@ class PostgresDatabase extends AbstractDatabase implements ICheck {
 		if (!$this->connection) throw new \RuntimeException("PostgreSQL connection not available.");
 
 		$rows = [];
-		$result = pg_query($this->connection, $query);
+		$result = $this->queryOnce($query);
 
 		if ($result === false) {
 			throw new \RuntimeException("PostgreSQL multiQuery failed: " . (string)pg_last_error($this->connection));
@@ -223,11 +255,10 @@ class PostgresDatabase extends AbstractDatabase implements ICheck {
 	}
 
 	public function insertId(): int|string {
-		$this->connect();
-		if (!$this->connection) throw new \RuntimeException("PostgreSQL connection not available.");
+		if (!$this->connected()) throw new \RuntimeException("PostgreSQL connection not available.");
 
 		// LASTVAL() works only if a sequence was used in this session.
-		$result = pg_query($this->connection, "SELECT LASTVAL()");
+		$result = $this->queryOnce("SELECT LASTVAL()");
 		if ($result === false) {
 			return 0;
 		}
