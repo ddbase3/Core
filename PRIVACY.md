@@ -99,3 +99,7 @@ Verification also requires the chosen password; no account activation is possibl
 ## Account approval administration
 
 Pending-account listing uses the existing native account directory, matching count, literal search and stable bounded ordering. It excludes unverified, active and reserved accounts and credential fields. Approval remains a conditional mode update. No additional data store or retention is introduced.
+
+## Native account security
+
+The native account table stores the optional encrypted factor record and recovery digests. AccountSecurity owns their lifecycle. No factor is projected through IUsermanager. Existing native mode 4 registrations are normalized without granting permissions.

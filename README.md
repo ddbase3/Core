@@ -134,3 +134,7 @@ The account lifecycle uses the native user table, existing password verifier, to
 ## Account approval administration
 
 Pending-account listing uses the existing native account directory, matching count, literal search and stable bounded ordering. It excludes unverified, active and reserved accounts and credential fields. Approval remains a conditional mode update. No additional data store or retention is introduced.
+
+## Native account security
+
+The optional IAccountLoginGuard is invoked at the existing Base3SystemAuth password boundary. Native schema migration 003 adds a nullable factor column and normalizes legacy mode 4 to mode 0. Account lifecycle implementation moved to optional AccountSecurity; usermanager delegation and migrations 001/002 remain.

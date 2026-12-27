@@ -27,7 +27,7 @@ class Base3SystemAuth extends AbstractAuth implements ICheck {
 	private $servicelocator;
 	private $database;
 
-	public function __construct() {
+	public function __construct(private readonly ?\Base3\CoreFoundation\Accesscontrol\Api\IAccountLoginGuard $guard = null) {
 		$this->servicelocator = ServiceLocator::getInstance();
 		$this->database = $this->servicelocator->get('database');
 	}
@@ -44,25 +44,33 @@ class Base3SystemAuth extends AbstractAuth implements ICheck {
 		if ($this->database == null) return null;
 
 		if ($credentials === null) {
+			if ($this->guard !== null && !$this->isProtectedLoginPost()) return null;
 			if (!isset($_REQUEST["login"])) return null;
 			if (!isset($_REQUEST["username"]) || !isset($_REQUEST["password"])) return null;
-			$username = $_REQUEST["username"];
-			$password = $_REQUEST["password"];
+			$username = $this->guard !== null ? ($_POST["username"] ?? null) : $_REQUEST["username"];
+			$password = $this->guard !== null ? ($_POST["password"] ?? null) : $_REQUEST["password"];
 		} else {
 			if (!isset($credentials["username"], $credentials["password"])) return null;
 			$username = $credentials["username"];
 			$password = $credentials["password"];
 		}
 		if (!is_string($username) || !is_string($password)) return null;
+		$factor = $credentials === null ? ($_POST['factor'] ?? '') : ($credentials['factor'] ?? '');
+		if ($this->guard !== null && (!is_string($factor) || strlen($factor) > 128 ||
+			$username === '' || strlen($username) > 255 || strlen($password) > 4096 ||
+			!$this->guard->allowAttempt($username))) return null;
 
 		$this->database->connect();
 		$row = $this->findAccount($username);
 		if (!$this->verified($row, $password)) return null;
+		if ($this->guard !== null && ($row['name'] !== $username || !isset($row['credential_revision']) ||
+			!$this->guard->verifyAfterPassword((int)$row['id'], $row['name'], (int)$row['credential_revision'], $factor))) return null;
 
 		$algorithm = $row['password_algorithm'];
 		if (Base3SystemPassword::needsRehash($algorithm, $row['password'])) {
 			$replacement = Base3SystemPassword::hash($password);
 			if (!$this->replaceHash($row, $replacement)) {
+				if ($this->guard !== null) return null;
 				// A concurrent login may already have upgraded the hash. Re-read
 				// and verify, without retrying the write or authenticating stale data.
 				$current = $this->findAccount($row['name']);
@@ -72,18 +80,22 @@ class Base3SystemAuth extends AbstractAuth implements ICheck {
 		}
 
 		// The existing local switch-user behavior must never apply to remote credentials.
-		if ($credentials === null && isset($_REQUEST["switchuser"]) && is_string($_REQUEST["switchuser"]) && (int)$row["mode"] === 2) {
+		if ($this->guard === null && $credentials === null && isset($_REQUEST["switchuser"]) && is_string($_REQUEST["switchuser"]) && (int)$row["mode"] === 2) {
 			if ($this->verbose) echo "User " . $_REQUEST["switchuser"] . " loaded<br />";
 			return $_REQUEST["switchuser"];
 		}
 
+		if ($this->guard !== null && $credentials === null) {
+			if (!session_regenerate_id(true)) return null;
+			unset($_SESSION['base3_login_csrf']);
+		}
 		if ($this->verbose) echo "User " . $row["name"] . " loaded<br />";
 		return $row["name"];
 	}
 
 	/** Read the one native account, leaving algorithm dispatch to the password owner. */
 	private function findAccount(string $username): ?array {
-		$row = $this->database->singleQuery("SELECT `id`, `name`, `mode`, `password`, `password_algorithm`
+		$row = $this->database->singleQuery("SELECT `id`, `name`, `mode`, `password`, `password_algorithm`".($this->guard !== null ? ", `credential_revision`" : "")."
 			FROM `base3system_sysuser`
 			WHERE `name` = '" . $this->database->escape($username) . "' LIMIT 1");
 		if ($this->database->isError()) throw new \RuntimeException('Native password lookup failed.');
@@ -105,11 +117,23 @@ class Base3SystemAuth extends AbstractAuth implements ICheck {
 			. " WHERE `id` = " . (int)$row['id'] . " AND `mode` = " . (int)$row['mode']
 			. " AND BINARY `name` = " . $quote($row['name'])
 			. " AND BINARY `password` = " . $quote($row['password'])
-			. " AND BINARY `password_algorithm` = " . $quote($row['password_algorithm']));
+			. " AND BINARY `password_algorithm` = " . $quote($row['password_algorithm'])
+			. ($this->guard !== null ? " AND credential_revision = ".(int)$row['credential_revision'] : ""));
 		if ($this->database->isError()) throw new \RuntimeException('Native password upgrade failed.');
 		$affected = $this->database->affectedRows();
 		if ($affected !== 0 && $affected !== 1) throw new \RuntimeException('Native password upgrade not confirmed.');
 		return $affected === 1;
+	}
+
+	private function isProtectedLoginPost(): bool {
+		$expected = $_SESSION['base3_login_csrf'] ?? null;
+		$provided = $_POST['login_csrf'] ?? null;
+		return session_status() === PHP_SESSION_ACTIVE && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
+			&& isset($_POST['login']) && is_string($expected) && strlen($expected) === 64 && is_string($provided) && hash_equals($expected, $provided);
+	}
+
+	public function logout() {
+		if ($this->guard !== null && $this->isProtectedLoginPost()) unset($_SESSION['authentication']);
 	}
 
 	// Implementation of ICheck

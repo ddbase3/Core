@@ -17,7 +17,7 @@ final class Base3SystemPasswordMigrationTest extends TestCase {
 			'password' => $hash ?? md5('correct password')];
 	}
 
-	private function withAuth(IDatabase $db, callable $test): void {
+	private function withAuth(IDatabase $db, callable $test, ?\Base3\CoreFoundation\Accesscontrol\Api\IAccountLoginGuard $guard = null): void {
 		$old = ServiceLocator::getInstance();
 		$request = $_REQUEST;
 		try {
@@ -28,7 +28,7 @@ final class Base3SystemPasswordMigrationTest extends TestCase {
 			}, IContainer::SHARED);
 			ServiceLocator::useInstance($container);
 			$_REQUEST = [];
-			$test(new Base3SystemAuth());
+			$test(new Base3SystemAuth($guard));
 		} finally {
 			ServiceLocator::useInstance($old);
 			$_REQUEST = $request;
@@ -144,4 +144,16 @@ final class Base3SystemPasswordMigrationTest extends TestCase {
 			self::assertNull($auth->login($this->credentials('wrong')));
 		});
 	}
+	public function testGuardDenialPreventsNativeLoginAndHashUpgrade(): void {
+		$db = $this->createMock(IDatabase::class);
+		$db->method('singleQuery')->willReturn($this->row() + ['credential_revision'=>7]);
+		$db->expects(self::never())->method('nonQuery');
+		$guard = $this->createMock(\Base3\CoreFoundation\Accesscontrol\Api\IAccountLoginGuard::class);
+		$guard->method('allowAttempt')->willReturn(true);
+		$guard->expects(self::once())->method('verifyAfterPassword')->with(42, 'example', 7, '')->willReturn(false);
+		$this->withAuth($db, function(Base3SystemAuth $auth): void {
+			self::assertNull($auth->login($this->credentials()));
+		}, $guard);
+	}
+
 }
