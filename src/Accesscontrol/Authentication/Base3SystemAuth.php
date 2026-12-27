@@ -19,7 +19,6 @@
 namespace Base3\Core\Accesscontrol\Authentication;
 
 use Base3\Core\ServiceLocator;
-use Base3\Core\Usermanager\Base3System\Base3SystemUsermanager;
 use Base3\CoreFoundation\Accesscontrol\AbstractAuth;
 use Base3\CoreFoundation\Api\ICheck;
 
@@ -41,7 +40,7 @@ class Base3SystemAuth extends AbstractAuth implements ICheck {
 
 	// Implementation of IAuthentication
 
-	public function login(?array $credentials = null) {
+	public function login(#[\SensitiveParameter] ?array $credentials = null) {
 		if ($this->database == null) return null;
 
 		if ($credentials === null) {
@@ -57,20 +56,60 @@ class Base3SystemAuth extends AbstractAuth implements ICheck {
 		if (!is_string($username) || !is_string($password)) return null;
 
 		$this->database->connect();
-		$sql = "SELECT `name`, `mode`
-			FROM `base3system_sysuser`
-			WHERE `name` = '" . $this->database->escape($username) . "' AND `password` = '" . md5($password) . "' LIMIT 1";
-		$row = $this->database->singleQuery($sql);
-		if ($row == null || (int)$row['mode'] === Base3SystemUsermanager::MODE_ANONYMIZED) return null;
+		$row = $this->findAccount($username);
+		if (!$this->verified($row, $password)) return null;
+
+		$algorithm = $row['password_algorithm'];
+		if (Base3SystemPassword::needsRehash($algorithm, $row['password'])) {
+			$replacement = Base3SystemPassword::hash($password);
+			if (!$this->replaceHash($row, $replacement)) {
+				// A concurrent login may already have upgraded the hash. Re-read
+				// and verify, without retrying the write or authenticating stale data.
+				$current = $this->findAccount($row['name']);
+				if (!$this->verified($current, $password) || (int)$current['id'] !== (int)$row['id']) return null;
+				$row = $current;
+			}
+		}
 
 		// The existing local switch-user behavior must never apply to remote credentials.
-		if ($credentials === null && isset($_REQUEST["switchuser"]) && $row["mode"] == 2) {
+		if ($credentials === null && isset($_REQUEST["switchuser"]) && is_string($_REQUEST["switchuser"]) && (int)$row["mode"] === 2) {
 			if ($this->verbose) echo "User " . $_REQUEST["switchuser"] . " loaded<br />";
 			return $_REQUEST["switchuser"];
 		}
 
 		if ($this->verbose) echo "User " . $row["name"] . " loaded<br />";
 		return $row["name"];
+	}
+
+	/** Read the one native account, leaving algorithm dispatch to the password owner. */
+	private function findAccount(string $username): ?array {
+		$row = $this->database->singleQuery("SELECT `id`, `name`, `mode`, `password`, `password_algorithm`
+			FROM `base3system_sysuser`
+			WHERE `name` = '" . $this->database->escape($username) . "' LIMIT 1");
+		if ($this->database->isError()) throw new \RuntimeException('Native password lookup failed.');
+		return $row;
+	}
+
+	private function verified(#[\SensitiveParameter] ?array $row, #[\SensitiveParameter] string $password): bool {
+		return $row !== null && isset($row['id'], $row['name'], $row['mode'], $row['password'], $row['password_algorithm'])
+			&& (int)$row['id'] > 1 && in_array((string)$row['mode'], ['0', '1', '2'], true)
+			&& is_string($row['name']) && $row['name'] !== '' && $row['name'] !== 'internal' && is_string($row['password']) && is_string($row['password_algorithm'])
+			&& Base3SystemPassword::verify($row['password_algorithm'], $row['password'], $password);
+	}
+
+	/** Atomically replace only the credential that was verified. No plaintext enters SQL. */
+	private function replaceHash(#[\SensitiveParameter] array $row, #[\SensitiveParameter] string $replacement): bool {
+		$quote = fn(string $value): string => "'" . $this->database->escape($value) . "'";
+		$this->database->nonQuery("UPDATE `base3system_sysuser` SET `password` = " . $quote($replacement)
+			. ", `password_algorithm` = " . $quote(Base3SystemPassword::CURRENT)
+			. " WHERE `id` = " . (int)$row['id'] . " AND `mode` = " . (int)$row['mode']
+			. " AND BINARY `name` = " . $quote($row['name'])
+			. " AND BINARY `password` = " . $quote($row['password'])
+			. " AND BINARY `password_algorithm` = " . $quote($row['password_algorithm']));
+		if ($this->database->isError()) throw new \RuntimeException('Native password upgrade failed.');
+		$affected = $this->database->affectedRows();
+		if ($affected !== 0 && $affected !== 1) throw new \RuntimeException('Native password upgrade not confirmed.');
+		return $affected === 1;
 	}
 
 	// Implementation of ICheck

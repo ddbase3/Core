@@ -69,3 +69,33 @@ Source diagnostics retain all categorized findings in the diagnostic result, and
 The MySQL liveness probe sends only SELECT 1 to the existing configured database. Reconnection uses the same configured endpoint and credentials and does not replay application SQL. Scope pinning protects existing connection-local locks. No additional recipients, storage areas or retention changes are introduced.
 
 Native session release saves existing values to the configured handler earlier in the request, allowing other requests to acquire the lock. Short reopen operations reload current data; the established ID and existing authentication identity fields are retained in request memory for comparison only, not a new identity store. No new cookie is sent for a resume. Hosts must verify their own session handler, strict ID validation, access controls and session expiry/deletion behavior. This is not a mechanism to revoke all already authorized in-flight actions.
+
+## Native password algorithm metadata
+
+The existing native user table stores one password hash and its algorithm
+label. The additive migration labels existing credentials as MD5 without
+rewriting them. A verified login may replace the hash and algorithm together
+with a salted Argon2id value. No plaintext or second hash is persisted by
+this change. There is no account exception list, policy field or configuration switch.
+Legacy Manager logins outside the native verifier retain their existing MD5
+hash until a native password login or deliberate credential change; the
+weaker protection remains a known security gap.
+Retired accounts are denied and the existing invalidation marker is not a
+valid hash. A failed password or malformed/unknown algorithm is never used
+to derive another credential. No account data is added to the public API,
+logs, or a new persistence/recipient path. Database-level SQL logging and
+error handling must be configured by the host to avoid recording credential
+hashes. The native account owner and existing backup/retention/deletion
+processes remain responsible for credential data. The algorithm label is not
+a secret or authentication factor. The existing remote login transport and
+session behavior are unchanged.
+
+## Native account lifecycle
+
+Registration holds name, login, email, language, Argon2id hash and pending mode in the existing account row. Verification timestamp and credential revision remain until rectification/retirement. Codes are hashed by the existing token owner and expire (24 hours verification, 30 minutes reset); throttling uses expiring state. No password or plaintext code is stored in message history. Existing unverified accounts must confirm their address while signed in before recovery. The operator must configure transport and remove abandoned pending accounts under its retention policy.
+
+Verification also requires the chosen password; no account activation is possible from possession of a code alone. Browser throttling hashes the observed connection address in expiring state.
+
+## Account approval administration
+
+Pending-account listing uses the existing native account directory, matching count, literal search and stable bounded ordering. It excludes unverified, active and reserved accounts and credential fields. Approval remains a conditional mode update. No additional data store or retention is introduced.

@@ -26,12 +26,15 @@ use Base3\CoreFoundation\Usermanager\Role;
 use Base3\CoreFoundation\Usermanager\User;
 use Base3\CoreFoundation\Api\ICheck;
 
-class Base3SystemUsermanager implements IUsermanager, ICheck {
+class Base3SystemUsermanager implements IUsermanager, ICheck, \Base3\CoreFoundation\Usermanager\Api\IAccountLifecycleService {
 
 	/**
 	 * Retired native account; its row and all references remain intact.
 	 */
 	public const MODE_ANONYMIZED = 3;
+
+	/** Registered but not approved; never a trusted identity. */
+	public const MODE_PENDING = 4;
 
 	private $servicelocator;
 	private $database;
@@ -47,7 +50,7 @@ class Base3SystemUsermanager implements IUsermanager, ICheck {
 	private $allroles;
 	private $allpermissions;
 
-	public function __construct() {
+	public function __construct(private readonly ?\Closure $accountLifecycle = null) {
 		$this->servicelocator = ServiceLocator::getInstance();
 		$this->database = $this->servicelocator->get('database');
 		$this->accesscontrol = $this->servicelocator->get('accesscontrol');
@@ -86,7 +89,7 @@ class Base3SystemUsermanager implements IUsermanager, ICheck {
 
 		$userId = (int)$id;
 		$row = $this->getUserRowById($userId);
-		if ($row == null || (int)$row['mode'] === self::MODE_ANONYMIZED) return null;
+		if ($row == null || !in_array((int)$row['mode'], [0, 1, 2], true)) return null;
 
 		$user = $this->createUserFromRow($row);
 		$user->groups = $this->getGroupsForUserId($userId);
@@ -109,6 +112,9 @@ class Base3SystemUsermanager implements IUsermanager, ICheck {
 		$user = $this->getUserById($id);
 		if ($user === null) return null;
 		$user->permissions = $this->getPermissionsForRoles($user->roles);
+		$binding = $this->getActiveNativeSessionBindingForLogin((string)$user->userid);
+		if ($binding === null || $binding['id'] !== (string)$user->id) return null;
+		$user->credentialRevision = $binding['revision'];
 		return $user;
 	}
 
@@ -205,23 +211,42 @@ class Base3SystemUsermanager implements IUsermanager, ICheck {
 	}
 
 	public function registUser($userid, $password, $data = null) {
-		// userid/password for authentication
-		// data for two-way-auth (i.e. mail, mobile-no, ...) and fullname, language etc.
-
-		$this->database->connect();
-
-		// TODO
-		return false;
+		return $this->accountLifecycle !== null && is_string($userid) && is_string($password) && is_array($data)
+			&& $this->register($userid, $password, $data);
 	}
 
-	public function changePassword($oldpassword, $newpassword) {
-		$userid = $this->accesscontrol->getUserId();
-		if (!$userid) return false;
+	public function changePassword($oldpassword, $newpassword): bool {
+		return $this->accountLifecycle !== null && is_string($oldpassword) && is_string($newpassword)
+			&& ($this->accountLifecycle)()->changePassword($oldpassword, $newpassword);
+	}
 
-		$this->database->connect();
+	// Optional native lifecycle capability. All writes remain in the one native account service.
+	public function canSendMail(): bool { return $this->accountLifecycle !== null && ($this->accountLifecycle)()->canSendMail(); }
+	public function register(string $login, #[\SensitiveParameter] string $password, array $data): bool {
+		return $this->accountLifecycle !== null && ($this->accountLifecycle)()->register($login,$password,$data);
+	}
+	public function requestVerification(string $login): bool { return $this->accountLifecycle !== null && ($this->accountLifecycle)()->requestVerification($login); }
+	public function verifyEmail(string $login, #[\SensitiveParameter] string $code, #[\SensitiveParameter] string $password): bool {
+		return $this->accountLifecycle !== null && ($this->accountLifecycle)()->verifyEmail($login,$code,$password);
+	}
+	public function requestReset(string $login): bool { return $this->accountLifecycle !== null && ($this->accountLifecycle)()->requestReset($login); }
+	public function resetPassword(string $login, #[\SensitiveParameter] string $code, #[\SensitiveParameter] string $password): bool {
+		return $this->accountLifecycle !== null && ($this->accountLifecycle)()->resetPassword($login,$code,$password);
+	}
+	public function pendingAccounts(int $page = 1, int $pageSize = 50, string $search = '', string $sort = 'name', string $direction = 'asc'): array {
+		if ($this->accountLifecycle === null) throw new \RuntimeException('Account administration unavailable.');
+		return ($this->accountLifecycle)()->pendingAccounts($page, $pageSize, $search, $sort, $direction);
+	}
+	public function approve(int $id): bool { return $this->accountLifecycle !== null && ($this->accountLifecycle)()->approve($id); }
 
-		// TODO
-		return false;
+
+	/** @return array{id:string,revision:string}|null Active native session binding, no password data. */
+	public function getActiveNativeSessionBindingForLogin(string $login): ?array {
+		$id = $this->getActiveNativeIdForLogin($login);
+		if ($id === null || $id <= 1) return null;
+		$row = $this->database->singleQuery("SELECT credential_revision FROM base3system_sysuser WHERE id = ".(int)$id
+			." AND mode IN (0,1,2) AND BINARY name = '".$this->database->escape($login)."'");
+		return isset($row['credential_revision']) && !$this->database->isError() ? ['id'=>(string)$id,'revision'=>(string)$row['credential_revision']] : null;
 	}
 
 	public function getAllUsers() {
@@ -231,7 +256,7 @@ class Base3SystemUsermanager implements IUsermanager, ICheck {
 		$sql = "SELECT u.`id`, u.`name` AS `userid`, u.`fullname`, u.`email`, u.`mode`, l.`short` AS `lang`
 			FROM `base3system_sysuser` u
 			INNER JOIN `base3system_syslang` l ON u.`lang_id` = l.`id`
-			WHERE u.`id` != 1 AND u.`mode` <> " . self::MODE_ANONYMIZED . "
+			WHERE u.`id` != 1 AND u.`mode` IN (0,1,2)
 			ORDER BY u.`fullname`";
 		$rows = $this->database->multiQuery($sql);
 
@@ -271,7 +296,7 @@ class Base3SystemUsermanager implements IUsermanager, ICheck {
 		$sql = "SELECT u.`id`, u.`name` AS `userid`, u.`fullname`, u.`email`, l.`short` AS `lang`
 			FROM `base3system_sysuser` u
 			INNER JOIN `base3system_syslang` l ON u.`lang_id` = l.`id`
-			WHERE u.`id` != 1 AND u.`mode` <> " . self::MODE_ANONYMIZED . "
+			WHERE u.`id` != 1 AND u.`mode` IN (0,1,2)
 			  AND (" . implode(' OR ', $where) . ")
 			ORDER BY u.`fullname`, u.`id`
 			LIMIT " . $limit . " OFFSET " . $offset;
@@ -502,7 +527,7 @@ class Base3SystemUsermanager implements IUsermanager, ICheck {
 			FROM `base3system_sysuser` u
 			INNER JOIN `base3system_syslang` l ON u.`lang_id` = l.`id`
 			WHERE u.`name` = '" . $this->database->escape((string)$userid) . "'
-			  AND u.`mode` <> " . self::MODE_ANONYMIZED;
+			  AND u.`mode` IN (0,1,2)";
 
 		$this->userrow = $this->database->singleQuery($sql);
 
@@ -598,9 +623,9 @@ class Base3SystemUsermanager implements IUsermanager, ICheck {
 		$this->database->connect();
 
 		if (is_numeric($userid) && !$exactLogin) {
-			$sql = "SELECT `id` FROM `base3system_sysuser` WHERE `id` = " . (int)$userid . " AND `mode` <> " . self::MODE_ANONYMIZED;
+			$sql = "SELECT `id` FROM `base3system_sysuser` WHERE `id` = " . (int)$userid . " AND `mode` IN (0,1,2)";
 		} else {
-			$sql = "SELECT `id`, `name` FROM `base3system_sysuser` WHERE `name` = '" . $this->database->escape((string)$userid) . "' AND `mode` <> " . self::MODE_ANONYMIZED;
+			$sql = "SELECT `id`, `name` FROM `base3system_sysuser` WHERE `name` = '" . $this->database->escape((string)$userid) . "' AND `mode` IN (0,1,2)";
 		}
 
 		$row = $this->database->singleQuery($sql);
