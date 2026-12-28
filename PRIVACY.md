@@ -113,8 +113,10 @@ only on explicit successful opt-in. No password, second factor, account data or
 remote credential is added to the cookie. The configured duration is at most
 30 days; account/credential revision verification and logout still revoke
 authentication. Native garbage collection removes expired session files
-asynchronously, not necessarily at the exact logical expiry. Administrators
-must restrict the session directory, ensure an appropriate cleanup schedule
-and backup retention, and remove obsolete files on decommissioning. No new
+asynchronously, not necessarily at the exact logical expiry. The web worker creates the site-local directory under the existing private
+data directory with mode 0700; symlinks and non-private permissions are
+rejected. Administrators must keep that data directory outside public roots,
+ensure an appropriate cleanup schedule and backup retention, and remove
+obsolete files on decommissioning. No new
 processor or transfer is introduced. Session reuse is site-local; existing
 remote account checks still apply.

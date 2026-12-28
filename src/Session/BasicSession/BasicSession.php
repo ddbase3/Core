@@ -33,7 +33,7 @@ class BasicSession extends AbstractSession implements IPersistentSession {
 
 	public function start(): bool {
 		return $this->startNativeSession(function(): void {
-			if ($this->getRememberLifetime() > 0 || $this->configuration->getString('session', 'save_path') !== '') {
+			if ($this->configuration->hasValue('session', 'remember_days')) {
 				$this->configurePersistence();
 			}
 		});
@@ -52,23 +52,42 @@ class BasicSession extends AbstractSession implements IPersistentSession {
 	private function configurePersistence(): void {
 		// All requests continue to use this one native PHP file session store.
 		// Do not increase retention in a shared system session directory.
-		$configured = $this->configuration->getString('session', 'save_path');
-		$path = $configured !== '' && str_starts_with($configured, '/') ? realpath($configured) : false;
-		if ($path === false || !is_dir($path) || !is_writable($path) || (fileperms($path) & 0077) !== 0
-			|| ini_get('session.save_handler') !== 'files') {
-			throw new \RuntimeException('Native session persistence requires a private writable session directory.');
+		$duration = $this->getRememberLifetime();
+		if (ini_get('session.save_handler') !== 'files') {
+			throw new \RuntimeException('Native session persistence requires the PHP files handler.');
 		}
+		$data = $this->configuration->getString('directories', 'data');
+		$directory = $data === '' ? false : realpath($data);
+		if ($directory === false || !is_dir($directory) || $directory === DIRECTORY_SEPARATOR) {
+			throw new \RuntimeException('Native session persistence requires a valid data directory.');
+		}
+		$path = rtrim($directory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'sessions';
 		foreach ([defined('DIR_ROOT') ? DIR_ROOT : '', $_SERVER['DOCUMENT_ROOT'] ?? ''] as $root) {
 			$root = $root === '' ? false : realpath($root);
-			if ($root !== false && ($path === $root || str_starts_with($path, rtrim($root, '/') . '/'))) {
+			if ($root !== false && ($directory === $root || $path === $root
+				|| str_starts_with($directory, rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR)
+				|| str_starts_with($path, rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR))) {
 				throw new \RuntimeException('Native session files must be outside the document root.');
 			}
+		}
+
+		// The web worker creates the sole site-local session directory. A
+		// concurrent first request may have created it in the meantime.
+		if (is_link($path)) throw new \RuntimeException('Native session directory must not be a symbolic link.');
+		if (!is_dir($path)) {
+			@mkdir($path, 0700);
+			clearstatcache(true, $path);
+		}
+		$mode = is_dir($path) ? fileperms($path) : false;
+		if (is_link($path) || realpath($path) !== $path || $mode === false
+			|| ($mode & 0777) !== 0700 || !is_readable($path) || !is_writable($path) || !is_executable($path)) {
+			throw new \RuntimeException('Native session persistence requires a private writable session directory.');
 		}
 
 		$this->idleLifetime = max(1, (int)ini_get('session.gc_maxlifetime'));
 		foreach ([
 			'session.save_path' => $path,
-			'session.gc_maxlifetime' => (string)max($this->idleLifetime, $this->getRememberLifetime()),
+			'session.gc_maxlifetime' => (string)max($this->idleLifetime, $duration),
 			'session.gc_probability' => '1',
 			'session.gc_divisor' => '100',
 			'session.use_strict_mode' => '1',

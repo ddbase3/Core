@@ -147,14 +147,16 @@ can opt in via static deployment configuration. Disabled by default:
 ```ini
 [session]
 remember_days = 7
-save_path = "/absolute/private/site-specific/session-directory"
 ```
 
-Set 0 to disable or 1 to 30 days to enable. Create the directory outside all
-document roots, mode 0700, writable by the PHP worker, with the native PHP files
-handler. Use a different directory for each installation. The existing session
-store is moved once on activation, so existing sessions must sign in again.
-Do not share this directory with another site or unrelated PHP applications.
+Set 0 to disable or 1 to 30 days to enable. BasicSession creates a private
+`sessions/` directory (mode 0700) in the existing `[directories] data` location
+on the first web request. The data directory must already be site-specific,
+outside all document roots and writable by the PHP worker. Symlinks and
+insecure session directory permissions are rejected. The native PHP files
+handler is used; no additional path configuration is needed. The session store
+changes once on configuration, so existing sessions must sign in again.
+Do not share the data directory with another site or unrelated PHP applications.
 HTTPS is required; the session cookie is Secure, HttpOnly, SameSite=Lax and
 host-only. The ordinary unchecked login retains the previous PHP idle limit;
 the opted-in session has a fixed absolute expiration and is not extended on
@@ -164,10 +166,11 @@ the preference. Each subsequent request still validates the native account
 ID and credential revision. Logout or failed validation clears the existing
 authenticated session. The checkbox does not bypass password or 2FA, and
 does not share sessions across domains. No database migration or extra token
-store is required. Native PHP GC removes old session files; use a private path
-with no shorter external cleanup policy. Do not copy existing session files
-into the new path. To disable remembered login, set `remember_days = 0` and retain the same
-private `save_path`; existing remembered identities are rejected on the next
-request. Changes to a positive duration apply to subsequent sign-ins. Before
+store is required. Native PHP GC removes old session files; do not apply a shorter external
+cleanup policy or copy old session files into this directory. To disable
+remembered login without changing the session store, keep the setting and set
+`remember_days = 0`. Existing remembered identities are rejected on their
+next request. Without the setting, the pre-existing PHP session configuration
+remains unchanged. Changes to a positive duration apply to subsequent sign-ins. Before
 reverting the code, disable remembered login and retire that private session
 directory after signing out. Do not copy session files back to the old store.

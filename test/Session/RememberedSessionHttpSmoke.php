@@ -9,16 +9,35 @@ use Base3\Core\Accesscontrol\Authentication\SessionAuth;
 use Base3\Core\Session\BasicSession\BasicSession;
 use Base3\CoreFoundation\Configuration\AbstractConfiguration;
 
-if (PHP_SAPI === 'cli-server' && getenv('BASE3_REMEMBER_TEST_PATH')) {
+if (PHP_SAPI === 'cli-server' && getenv('BASE3_REMEMBER_TEST_DATA')) {
 	require dirname(__DIR__, 4) . '/test/bootstrap.php';
 	$config = new class extends AbstractConfiguration {
 		protected function load(): array {
-			return ['session' => ['remember_days' => 7, 'save_path' => getenv('BASE3_REMEMBER_TEST_PATH')]];
+			$data = (string)getenv('BASE3_REMEMBER_TEST_DATA');
+			$root = dirname($data);
+			$data = match ($_GET['storage'] ?? '') {
+				'link' => $root . '/link-data',
+				'insecure' => $root . '/insecure-data',
+				'public' => $root . '/www',
+				default => $data
+			};
+			$configuration = ['directories' => ['data' => $data]];
+			if (!isset($_GET['unconfigured'])) {
+				$configuration['session'] = ['remember_days' => isset($_GET['disable']) ? 0 : 7];
+			}
+			return $configuration;
 		}
 		protected function saveData(array $data): bool { return false; }
 	};
 	$session = new BasicSession($config);
-	if (!$session->start()) throw new RuntimeException('Session failed.');
+	try {
+		if (!$session->start()) throw new RuntimeException('Session failed.');
+	} catch (RuntimeException $e) {
+		http_response_code(500);
+		header('Content-Type: application/json');
+		echo json_encode(['error' => $e->getMessage()], JSON_THROW_ON_ERROR);
+		return;
+	}
 	$auth = new SessionAuth($session, fn(string $login): ?array => $login === 'synthetic'
 		? ['id' => '42', 'revision' => isset($_GET['revoke']) ? '8' : '7'] : null);
 	$auth->logout();
@@ -51,16 +70,23 @@ function checkRemember(bool $condition, string $what): void {
 
 $root = sys_get_temp_dir() . '/base3-remember-test-' . bin2hex(random_bytes(12));
 checkRemember(mkdir($root, 0700), 'Temporary root failed.');
-checkRemember(mkdir($root . '/sessions', 0700) && mkdir($root . '/www', 0700), 'Temporary subdirectory failed.');
+$root = realpath($root);
+checkRemember(is_string($root), 'Temporary root path failed.');
+foreach (['data', 'www', 'native', 'link-data', 'insecure-data', 'link-target'] as $directory) {
+	checkRemember(mkdir($root . '/' . $directory, 0700), 'Temporary subdirectory failed.');
+}
+checkRemember(symlink($root . '/link-target', $root . '/link-data/sessions'), 'Test symlink creation failed.');
+checkRemember(mkdir($root . '/insecure-data/sessions', 0755)
+	&& chmod($root . '/insecure-data/sessions', 0755), 'Test insecure directory creation failed.');
 $server = null;
 try {
 	$socket = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
 	checkRemember(is_resource($socket), 'Local socket failed.');
 	$address = stream_socket_get_name($socket, false);
 	fclose($socket);
-	$env = array_merge(getenv(), ['BASE3_REMEMBER_TEST_PATH' => $root . '/sessions']);
+	$env = array_merge(getenv(), ['BASE3_REMEMBER_TEST_DATA' => $root . '/data']);
 	$server = proc_open([PHP_BINARY, '-d', 'session.gc_maxlifetime=1440', '-d', 'session.save_handler=files',
-		'-S', $address, '-t', $root . '/www', __FILE__],
+		'-d', 'session.save_path=' . $root . '/native', '-S', $address, '-t', $root . '/www', __FILE__],
 		[0 => ['pipe','r'], 1 => ['file',$root.'/server.log','a'], 2 => ['file',$root.'/server.log','a']], $pipes, null, $env);
 	checkRemember(is_resource($server), 'Server did not start.');
 	fclose($pipes[0]);
@@ -72,7 +98,7 @@ try {
 	}
 	checkRemember($ready, 'Server never became ready.');
 
-	$request = function(string $cookie = '', array $post = [], string $query = '') use ($address): array {
+	$request = function(string $cookie = '', array $post = [], string $query = '', int $expectedStatus = 200) use ($address): array {
 		$headers = $cookie !== '' ? ['Cookie: ' . $cookie] : [];
 		$options = ['method' => $post ? 'POST' : 'GET', 'timeout' => 5, 'ignore_errors' => true];
 		if ($post) {
@@ -83,7 +109,7 @@ try {
 		$body = file_get_contents('http://' . $address . '/' . $query, false, stream_context_create(['http' => $options]));
 		checkRemember(is_string($body), 'HTTP request failed.');
 		$headersIn = $http_response_header ?? [];
-		checkRemember(str_contains($headersIn[0] ?? '', '200'), 'Unexpected HTTP status.');
+		checkRemember(str_contains($headersIn[0] ?? '', ' ' . $expectedStatus . ' '), 'Unexpected HTTP status.');
 		$data = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
 		$last = '';
 		foreach ($headersIn as $header) {
@@ -91,14 +117,22 @@ try {
 		}
 		return [$data, $last, explode(';', $last, 2)[0]];
 	};
+	// An unconfigured installation retains its original PHP session store.
+	[$unconfigured] = $request('', [], '?unconfigured=1');
+	checkRemember($unconfigured['store'] === $root . '/native', 'Unconfigured session storage changed.');
+	checkRemember(!file_exists($root . '/data/sessions'), 'Unconfigured request created a directory.');
+	// The same private directory is created lazily by the worker.
 	[$initial, $initialSetCookie, $initialCookie] = $request();
+	clearstatcache(true, $root . '/data/sessions');
+	checkRemember(is_dir($root . '/data/sessions') && (fileperms($root . '/data/sessions') & 0777) === 0700,
+		'Private session directory was not created with mode 0700.');
 	checkRemember($initial['user'] === null && $initialCookie !== '', 'Anonymous session not created.');
 	checkRemember(!str_contains(strtolower($initialSetCookie), 'expires='), 'Anonymous cookie is persistent.');
 	$post = ['login' => '1', 'username' => 'synthetic', 'password' => 'synthetic-test', 'login_csrf' => $initial['csrf'], 'remember_login' => '1'];
 	[$signed, $setCookie, $cookie] = $request($initialCookie, $post);
 	checkRemember($signed['user'] === 'synthetic' && $cookie !== '' && $cookie !== $initialCookie, 'Verified login did not renew ID.');
 	checkRemember($signed['expiry'] > time() + 604700 && $signed['gc'] >= 604800, 'Retention or deadline incorrect.');
-	checkRemember($signed['store'] === $root . '/sessions', 'Unexpected session store.');
+	checkRemember($signed['store'] === $root . '/data/sessions', 'Unexpected session store.');
 	foreach (['expires=', 'secure', 'httponly', 'samesite=lax', 'path=/'] as $attribute) {
 		checkRemember(str_contains(strtolower($setCookie), $attribute), 'Missing cookie attribute: ' . $attribute);
 	}
@@ -117,12 +151,31 @@ try {
 	checkRemember(!str_contains(strtolower($ordinarySetCookie), 'expires='), 'Normal cookie persisted.');
 	[$ordinaryLogout] = $request($ordinaryCookie, [], '?logout=1');
 	checkRemember($ordinaryLogout['user'] === null, 'Logout did not clear identity.');
+	[$again, , $againCookie] = $request();
+	[$remembered, , $rememberedCookie] = $request($againCookie, ['login'=>'1','username'=>'synthetic',
+		'password'=>'synthetic-test','login_csrf'=>$again['csrf'],'remember_login'=>'1']);
+	checkRemember($remembered['user'] === 'synthetic' && $remembered['expiry'] > time(), 'Remembered login failed.');
+	[$disabled] = $request($rememberedCookie, [], '?disable=1');
+	checkRemember($disabled['store'] === $root . '/data/sessions' && $disabled['user'] === null,
+		'Disabled preference changed storage or retained access.');
+	[$reenabled] = $request($rememberedCookie);
+	checkRemember($reenabled['user'] === null, 'Previously rejected session resumed.');
+	foreach (['link', 'insecure', 'public'] as $invalid) {
+		[$failure] = $request('', [], '?storage=' . $invalid, 500);
+		checkRemember(isset($failure['error']), 'Unsafe session directory was accepted.');
+	}
+	checkRemember(!file_exists($root . '/www/sessions'), 'A public session directory was created.');
+	checkRemember(count(glob($root . '/link-target/*') ?: []) === 0, 'Session was written through a symlink.');
 	echo "Native remembered-session HTTP smoke: OK\n";
 } finally {
 	if (is_resource($server)) { proc_terminate($server); proc_close($server); }
-	foreach (glob($root . '/sessions/sess_*') ?: [] as $file) unlink($file);
+	foreach (['data/sessions', 'native'] as $sessionDirectory) {
+		foreach (glob($root . '/' . $sessionDirectory . '/sess_*') ?: [] as $file) unlink($file);
+	}
 	if (is_file($root . '/server.log')) unlink($root . '/server.log');
-	rmdir($root . '/sessions');
-	rmdir($root . '/www');
+	if (is_link($root . '/link-data/sessions')) unlink($root . '/link-data/sessions');
+	foreach (['data/sessions', 'insecure-data/sessions', 'data', 'www', 'native', 'link-data', 'insecure-data', 'link-target'] as $directory) {
+		if (is_dir($root . '/' . $directory)) rmdir($root . '/' . $directory);
+	}
 	rmdir($root);
 }

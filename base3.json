@@ -2,7 +2,7 @@
 	"manifestVersion": 1,
 	"name": "Core",
 	"namespace": "Base3\\Core",
-	"version": "5.1.13",
+	"version": "5.1.14",
 	"description": "BASE3 core implementations and default framework bootstrap.",
 	"license": "GPL-3.0-or-later",
 	"dependencies": {
