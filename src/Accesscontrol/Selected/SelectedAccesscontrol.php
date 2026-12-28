@@ -18,16 +18,19 @@
 
 namespace Base3\Core\Accesscontrol\Selected;
 
-use Base3\CoreFoundation\Accesscontrol\Api\IAccesscontrol;
+use Base3\CoreFoundation\Accesscontrol\Api\ISelectedAuthentication;
+use Base3\Core\Accesscontrol\Authentication\InternalHmacAuth;
+use Base3\CoreFoundation\Microservice\InternalHmacSignature;
 use Base3\CoreFoundation\Accesscontrol\Api\IAuthentication;
 use Base3\CoreFoundation\Api\ICheck;
 
-class SelectedAccesscontrol implements IAccesscontrol, ICheck {
+class SelectedAccesscontrol implements ISelectedAuthentication, ICheck {
 
 	private array $authenticationClosures;
 	private ?array $authentications = null;
 	private mixed $userid = null;
 	private bool $authenticated = false;
+	private ?IAuthentication $selectedAuthentication = null;
 
 	/**
 	 * @param array $authentications Existing authentication participants.
@@ -61,6 +64,23 @@ class SelectedAccesscontrol implements IAccesscontrol, ICheck {
 		if ($this->authenticated) return;
 
 		$authentications = $this->resolveAuthentications();
+		// Internal requests are stateless and cannot select a browser/CLI or
+		// external credential identity when the signature fails.
+		if (InternalHmacSignature::isRequested($_SERVER)) {
+			if (!InternalHmacSignature::hasOtherAuthentication($_SERVER)) {
+				foreach ($authentications as $auth) {
+					if (!$auth instanceof InternalHmacAuth) continue;
+					$userid = $auth->login();
+					if ($userid !== null && ($this->validateIdentity === null || ($this->validateIdentity)($userid))) {
+						$this->userid = $userid;
+						$this->selectedAuthentication = $auth;
+					}
+					break;
+				}
+			}
+			$this->authenticated = true;
+			return;
+		}
 		$verbose = isset($_REQUEST["checkaccesscontrol"]);
 
 		foreach ($authentications as $auth) $auth->setVerbose($verbose);
@@ -75,13 +95,17 @@ class SelectedAccesscontrol implements IAccesscontrol, ICheck {
 		foreach ($authentications as $auth) {
 			if ($verbose) echo "---------------------------------<br />" . $auth->getName() . "<br />";
 			$userid = $auth->login();
-			if ($userid !== null) $this->userid = $userid;
+			if ($userid !== null) {
+				$this->userid = $userid;
+				$this->selectedAuthentication = $auth;
+			}
 			if ($verbose) echo "&bullet; user: " . ($userid ?? "null") . "<br />";
 		}
 
 		if ($this->userid !== null && $this->validateIdentity !== null
 			&& !($this->validateIdentity)($this->userid)) {
 			$this->userid = null;
+			$this->selectedAuthentication = null;
 		}
 
 		if ($verbose) echo "=================================<br />KEEP<br />";
@@ -106,6 +130,11 @@ class SelectedAccesscontrol implements IAccesscontrol, ICheck {
 		// Use the same authentication lifecycle once for both direct and routed requests.
 		$this->authenticate();
 		return $this->userid;
+	}
+
+	public function getAuthenticationName(): ?string {
+		$this->authenticate();
+		return $this->selectedAuthentication === null ? null : $this->selectedAuthentication::getName();
 	}
 
 	public function checkDependencies(): array {

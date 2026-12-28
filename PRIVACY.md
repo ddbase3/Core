@@ -120,3 +120,15 @@ ensure an appropriate cleanup schedule and backup retention, and remove
 obsolete files on decommissioning. No new
 processor or transfer is introduced. Session reuse is site-local; existing
 remote account checks still apply.
+
+## Internal request verification
+
+The existing FileToken internalhmacauth scope retains nonce digests and expiry
+only. A successful claim is serialized under the scope file lock for 601 seconds;
+expired rows are pruned on the next claim. No new directories, tables, user
+credentials or identity stores are introduced. A signed user request does not
+create a logged-in browser session. Shared installation secrets confer the
+ability to represent native users; restrict possession and rotate compromised
+secrets. A shared writable token store is required for all workers serving
+the same installation; multi-node storage and clock synchronization need
+deployment verification.

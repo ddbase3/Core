@@ -174,3 +174,14 @@ next request. Without the setting, the pre-existing PHP session configuration
 remains unchanged. Changes to a positive duration apply to subsequent sign-ins. Before
 reverting the code, disable remembered login and retire that private session
 directory after signing out. Do not copy session files back to the old store.
+
+## Stateless internal Microservice authentication
+
+InternalHmacAuth verifies the complete signed request before claiming its nonce
+through the existing FileToken store. The existing nonce scope is unchanged.
+Both past and future timestamps outside 300 seconds are rejected. The selected
+accesscontrol accepts only the internal participant on these requests; no browser
+session, CLI identity or external credential may replace it. The native identity
+validation callback still applies. No actor is authenticated when Auth is absent.
+All existing legacy masterpass clients must upgrade with their receiving server.
+The normal interactive and external credential authentication lifecycles are unchanged.

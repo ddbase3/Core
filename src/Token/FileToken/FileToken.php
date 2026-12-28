@@ -18,10 +18,10 @@
 
 namespace Base3\Core\Token\FileToken;
 
-use Base3\CoreFoundation\Token\Api\IToken;
+use Base3\CoreFoundation\Token\Api\IReplayTokenStore;
 use Base3\CoreFoundation\Api\ICheck;
 
-class FileToken implements IToken, ICheck {
+class FileToken implements IReplayTokenStore, ICheck {
 
 	private $dir;
 
@@ -118,6 +118,43 @@ class FileToken implements IToken, ICheck {
 	public function clean($scope, $id) {
 		$filename = $this->getFilename($scope, $id);
 		unlink($filename);
+	}
+
+	/**
+	 * Atomically claim a nonce in the existing FileToken scope file.
+	 * All claim callers for that scope must use this operation, never check/save.
+	 */
+	public function claim(string $scope, string $id, string $token, int $duration): bool {
+		if ($scope === '' || $id === '' || $token === '' || $duration <= 0) throw new \RuntimeException('Invalid token claim.');
+		$filename = $this->getFilename($scope, $id);
+		$fp = @fopen($filename, 'c+b');
+		if ($fp === false) throw new \RuntimeException('Token storage unavailable.');
+		try {
+			if (!flock($fp, LOCK_EX)) throw new \RuntimeException('Token lock unavailable.');
+			$content = stream_get_contents($fp);
+			if ($content === false) throw new \RuntimeException('Token read failed.');
+			$data = $content === '' ? [] : json_decode($content, true, 512, JSON_THROW_ON_ERROR);
+			if (!is_array($data)) throw new \RuntimeException('Invalid token storage.');
+			$now = time();
+			$hash = sha1($token); // Existing FileToken representation; nonce is random, not a password.
+			$active = [];
+			foreach ($data as $row) {
+				if (!is_array($row) || !isset($row['token'], $row['timeout']) || !is_string($row['token']) || !is_int($row['timeout'])) {
+					throw new \RuntimeException('Invalid token storage.');
+				}
+				if ($row['timeout'] <= $now) continue;
+				if (hash_equals($row['token'], $hash)) return false;
+				$active[] = $row;
+			}
+			$active[] = ['token'=>$hash, 'timeout'=>$now+$duration];
+			$encoded = json_encode($active, JSON_THROW_ON_ERROR);
+			if (!rewind($fp) || fwrite($fp, $encoded) !== strlen($encoded)
+				|| !ftruncate($fp, strlen($encoded)) || !fflush($fp) || !fsync($fp)) throw new \RuntimeException('Token write failed.');
+			return true;
+		} finally {
+			flock($fp, LOCK_UN);
+			fclose($fp);
+		}
 	}
 
 	// Implementation of ICheck
