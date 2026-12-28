@@ -103,3 +103,18 @@ Pending-account listing uses the existing native account directory, matching cou
 ## Native account security
 
 The native account table stores the optional encrypted factor record and recovery digests. AccountSecurity owns their lifecycle. No factor is projected through IUsermanager. Existing native mode 4 registrations are normalized without granting permissions.
+
+## Remembered native sessions (optional)
+
+When enabled, the existing session file also contains the absolute remembered
+expiry or normal idle deadline. The browser receives the same opaque PHP session
+identifier in a Secure, HttpOnly, host-only, SameSite=Lax cookie, with an expiry
+only on explicit successful opt-in. No password, second factor, account data or
+remote credential is added to the cookie. The configured duration is at most
+30 days; account/credential revision verification and logout still revoke
+authentication. Native garbage collection removes expired session files
+asynchronously, not necessarily at the exact logical expiry. Administrators
+must restrict the session directory, ensure an appropriate cleanup schedule
+and backup retention, and remove obsolete files on decommissioning. No new
+processor or transfer is introduced. Session reuse is site-local; existing
+remote account checks still apply.

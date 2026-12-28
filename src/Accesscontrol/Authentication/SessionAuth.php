@@ -21,6 +21,7 @@ namespace Base3\Core\Accesscontrol\Authentication;
 use Base3\CoreFoundation\Accesscontrol\AbstractAuth;
 use Base3\CoreFoundation\Api\ICheck;
 use Base3\CoreFoundation\Session\Api\ISession;
+use Base3\CoreFoundation\Session\Api\IPersistentSession;
 
 class SessionAuth extends AbstractAuth implements ICheck {
 
@@ -33,6 +34,7 @@ class SessionAuth extends AbstractAuth implements ICheck {
 
 	private ?array $resumedBinding = null;
 	private ?string $resumedLogin = null;
+	private string $loginSessionId = '';
 
 	/**
 	 * Existing session identity fields, used only to detect changes on resume.
@@ -56,12 +58,18 @@ class SessionAuth extends AbstractAuth implements ICheck {
 		if ($credentials !== null) return null;
 		$this->resumedLogin = null;
 		$this->resumedBinding = null;
+		$this->loginSessionId = $this->nativeId !== null && $this->session instanceof IPersistentSession
+			&& $this->session->getRememberLifetime() > 0 ? $this->session->getId() : '';
 		if (!isset($_SESSION["authentication"]) || !isset($_SESSION["authentication"]["userid"])) return null;
 		$userid = $_SESSION["authentication"]["userid"];
 		if ($this->nativeId !== null) {
+			if (!$this->sessionWithinLifetime()) {
+				$this->clearAuthentication();
+				return null;
+			}
 			$binding = $this->resolveBinding($userid);
 			if ($binding === null || $binding !== $this->storedBinding()) {
-				unset($_SESSION['authentication']);
+				$this->clearAuthentication();
 				return null;
 			}
 		}
@@ -76,10 +84,31 @@ class SessionAuth extends AbstractAuth implements ICheck {
 		if ($this->nativeId !== null) {
 			$binding = $this->resumedLogin === $userid ? $this->resumedBinding : $this->resolveBinding($userid);
 			if ($binding === null) {
-				unset($_SESSION['authentication']);
+				$this->clearAuthentication();
 				return;
 			}
-			$_SESSION['authentication'] = ['userid' => $userid] + $binding;
+			$authentication = ['userid' => $userid] + $binding;
+			if ($this->session instanceof IPersistentSession && $this->session->getRememberLifetime() > 0) {
+				// The guarded native and remote interactive providers renew the
+				// active PHP ID only after successful password and factor verification.
+				// A posted preference alone, CLI, and technical credentials cannot
+				// turn a previously authenticated session into a remembered login.
+				$fresh = $this->resumedLogin === null && $this->loginSessionId !== '' && $this->session->started()
+					&& $this->session->getId() !== $this->loginSessionId
+					&& ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['login'])
+					&& ($_POST['username'] ?? null) === $userid && isset($binding['credential_revision']);
+				if ($fresh && ($_POST['remember_login'] ?? null) === '1') {
+					$expires = time() + $this->session->getRememberLifetime();
+					if ($this->session->setCookieExpiry($expires)) $authentication['remember_until'] = $expires;
+				} elseif (!$fresh && $this->resumedLogin === $userid && isset($_SESSION['authentication']['remember_until'])) {
+					// The fixed absolute expiry is not renewed by activity.
+					$authentication['remember_until'] = $_SESSION['authentication']['remember_until'];
+				}
+				if (!isset($authentication['remember_until'])) {
+					$authentication['idle_until'] = time() + $this->session->getIdleLifetime();
+				}
+			}
+			$_SESSION['authentication'] = $authentication;
 			return;
 		}
 		if (isset($_SESSION["authentication"]))
@@ -87,6 +116,30 @@ class SessionAuth extends AbstractAuth implements ICheck {
 		else
 			$_SESSION["authentication"] = array("userid" => $userid);
 		if ($this->verbose) echo "User " . $userid . " keeped<br />";
+	}
+
+	/** The browser cookie is not proof of an unexpired or still valid login. */
+	private function sessionWithinLifetime(): bool {
+		$authentication = $_SESSION['authentication'];
+		if (array_key_exists('remember_until', $authentication)) {
+			return $this->session instanceof IPersistentSession
+				&& $this->session->getRememberLifetime() > 0
+				&& isset($authentication['credential_revision'])
+				&& is_int($authentication['remember_until'])
+				&& $authentication['remember_until'] > time();
+		}
+		return !array_key_exists('idle_until', $authentication)
+			|| (is_int($authentication['idle_until']) && $authentication['idle_until'] > time());
+	}
+
+	private function clearAuthentication(): void {
+		$remembered = isset($_SESSION['authentication']['remember_until']);
+		unset($_SESSION['authentication']);
+		if ($remembered && $this->session instanceof IPersistentSession) {
+			// Even when a cookie header cannot be sent, its former authenticated
+			// server-side identity is already gone.
+			$this->session->setCookieExpiry(0);
+		}
 	}
 
 	private function resolveBinding(mixed $login): ?array {
@@ -109,7 +162,7 @@ class SessionAuth extends AbstractAuth implements ICheck {
 
 	public function logout() {
 		if (!isset($_REQUEST["logout"])) return;
-		unset($_SESSION["authentication"]);
+		$this->clearAuthentication();
 		if ($this->verbose) echo "Session logged out<br />";
 
 /*

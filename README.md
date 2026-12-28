@@ -138,3 +138,36 @@ Pending-account listing uses the existing native account directory, matching cou
 ## Native account security
 
 The optional IAccountLoginGuard is invoked at the existing Base3SystemAuth password boundary. Native schema migration 003 adds a nullable factor column and normalizes legacy mode 4 to mode 0. Account lifecycle implementation moved to optional AccountSecurity; usermanager delegation and migrations 001/002 remain.
+
+## Remembered login
+
+Standalone projects using `BasicSession` and native revision-bound `SessionAuth`
+can opt in via static deployment configuration. Disabled by default:
+
+```ini
+[session]
+remember_days = 7
+save_path = "/absolute/private/site-specific/session-directory"
+```
+
+Set 0 to disable or 1 to 30 days to enable. Create the directory outside all
+document roots, mode 0700, writable by the PHP worker, with the native PHP files
+handler. Use a different directory for each installation. The existing session
+store is moved once on activation, so existing sessions must sign in again.
+Do not share this directory with another site or unrelated PHP applications.
+HTTPS is required; the session cookie is Secure, HttpOnly, SameSite=Lax and
+host-only. The ordinary unchecked login retains the previous PHP idle limit;
+the opted-in session has a fixed absolute expiration and is not extended on
+requests. The existing safeguarded native login and remote XRM login renew
+the ID after credential verification; only that interactive renewal accepts
+the preference. Each subsequent request still validates the native account
+ID and credential revision. Logout or failed validation clears the existing
+authenticated session. The checkbox does not bypass password or 2FA, and
+does not share sessions across domains. No database migration or extra token
+store is required. Native PHP GC removes old session files; use a private path
+with no shorter external cleanup policy. Do not copy existing session files
+into the new path. To disable remembered login, set `remember_days = 0` and retain the same
+private `save_path`; existing remembered identities are rejected on the next
+request. Changes to a positive duration apply to subsequent sign-ins. Before
+reverting the code, disable remembered login and retire that private session
+directory after signing out. Do not copy session files back to the old store.
