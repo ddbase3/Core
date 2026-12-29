@@ -38,8 +38,11 @@ if (PHP_SAPI === 'cli-server' && getenv('BASE3_REMEMBER_TEST_DATA')) {
 		echo json_encode(['error' => $e->getMessage()], JSON_THROW_ON_ERROR);
 		return;
 	}
-	$auth = new SessionAuth($session, fn(string $login): ?array => $login === 'synthetic'
-		? ['id' => '42', 'revision' => isset($_GET['revoke']) ? '8' : '7'] : null);
+	$auth = new SessionAuth($session, fn(string $login): ?array => match ($login) {
+		'synthetic' => ['id'=>'42','revision'=>isset($_GET['revoke']) ? '8' : '7'],
+		'target' => ['id'=>'43','revision'=>isset($_GET['revoke_target']) ? '2' : '1'],
+		default => null
+	}, fn(string $id): bool => $id === '42' && !isset($_GET['revoke_admin']), fn() => null);
 	$auth->logout();
 	$user = $auth->login();
 	if (($_POST['login'] ?? '') === '1' && ($_POST['username'] ?? '') === 'synthetic' && ($_POST['password'] ?? '') === 'synthetic-test'
@@ -49,10 +52,18 @@ if (PHP_SAPI === 'cli-server' && getenv('BASE3_REMEMBER_TEST_DATA')) {
 		$user = 'synthetic';
 	}
 	$auth->keep($user);
+	$switchResult = null;
+	if (isset($_POST['switch']) && ($_POST['csrf'] ?? null) === ($_SESSION['test_csrf'] ?? null)) {
+		$switchResult = $session->withSession(fn() => $auth->switchAccount(['id'=>'43','login'=>'target','revision'=>'1']));
+	} elseif (isset($_POST['return']) && ($_POST['csrf'] ?? null) === ($_SESSION['test_csrf'] ?? null)) {
+		$switchResult = $session->withSession(fn() => $auth->returnToAccount());
+	}
 	$_SESSION['test_csrf'] ??= bin2hex(random_bytes(32));
 	header('Content-Type: application/json');
 	echo json_encode([
 		'user' => $user,
+		'switchResult' => $switchResult,
+		'active' => $auth->accountSwitch(),
 		'csrf' => $_SESSION['test_csrf'],
 		'expiry' => $_SESSION['authentication']['remember_until'] ?? null,
 		'idle' => $_SESSION['authentication']['idle_until'] ?? null,
@@ -141,6 +152,21 @@ try {
 	checkRemember($resumed['user'] === 'synthetic' && $resumed['expiry'] === $signed['expiry'] && $resumedCookie === '', 'Resume renewed or lost expiry.');
 	[$old] = $request($initialCookie);
 	checkRemember($old['user'] === null, 'Old pre-login ID retained access.');
+	[$changed, $switchedHeader, $switchedCookie] = $request($cookie,['switch'=>'1','csrf'=>$resumed['csrf']]);
+	checkRemember($changed['switchResult'] === true && $changed['active']['current'] === 'target' && $switchedCookie !== $cookie, 'Switch did not renew and replace the active identity.');
+	checkRemember(!str_contains(strtolower($switchedHeader),'expires='), 'Target received remembered login.');
+	[$oldAdmin] = $request($cookie);
+	checkRemember($oldAdmin['user'] === null,'Former administrator session remains active.');
+	[$target] = $request($switchedCookie);
+	checkRemember($target['user'] === 'target' && $target['active']['original'] === 'synthetic' && $target['expiry'] === null,'Target not active independently of original.');
+	[$nested] = $request($switchedCookie,['switch'=>'1','csrf'=>$target['csrf']]);
+	checkRemember($nested['switchResult'] === false,'Nested switch accepted.');
+	[$returned, $returnedHeader, $cookie] = $request($switchedCookie,['return'=>'1','csrf'=>$target['csrf']]);
+	checkRemember($returned['switchResult'] === true && $returned['active'] === null && $cookie !== $switchedCookie && str_contains(strtolower($returnedHeader),'expires='),'Original session not restored.');
+	[$oldTarget] = $request($switchedCookie);
+	checkRemember($oldTarget['user'] === null,'Former target session remains active.');
+	[$restored] = $request($cookie);
+	checkRemember($restored['user'] === 'synthetic' && $restored['expiry'] === $signed['expiry'],'Original identity or deadline changed.');
 	[$revoked] = $request($cookie, [], '?revoke=1');
 	checkRemember($revoked['user'] === null, 'Changed revision retained access.');
 	[$after] = $request($cookie);

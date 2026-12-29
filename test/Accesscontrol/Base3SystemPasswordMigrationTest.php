@@ -156,4 +156,20 @@ final class Base3SystemPasswordMigrationTest extends TestCase {
 		}, $guard);
 	}
 
+
+	public function testInitialCredentialCannotAuthenticateUntilAtomicallyReplaced(): void {
+		$db = $this->createMock(IDatabase::class);
+		$db->method('escape')->willReturnArgument(0);
+		$db->method('singleQuery')->willReturn(array_replace($this->row(),['password_change_required'=>1]));
+		$db->expects(self::once())->method('nonQuery')->with(self::callback(static fn($sql) =>
+			str_contains($sql,'password_change_required = 0') && str_contains($sql,'AND password_change_required = 1')
+			&& str_contains($sql,'credential_revision = credential_revision + 1') && !str_contains($sql,'replacement-password-123')));
+		$db->method('affectedRows')->willReturn(1);
+		$this->withAuth($db,function(Base3SystemAuth $auth): void {
+			self::assertNull($auth->login($this->credentials()));
+			self::assertSame(['passwordChangeRequired'=>true],$auth->login($this->credentials()+['initial_password_challenge'=>true]));
+			self::assertNull($auth->login($this->credentials()+['initial_new_password'=>'correct password']));
+			self::assertSame('example',$auth->login($this->credentials()+['initial_new_password'=>'replacement-password-123']));
+		});
+	}
 }

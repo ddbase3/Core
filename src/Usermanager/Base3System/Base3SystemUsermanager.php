@@ -245,7 +245,7 @@ class Base3SystemUsermanager implements IUsermanager, ICheck, \Base3\CoreFoundat
 		$id = $this->getActiveNativeIdForLogin($login);
 		if ($id === null || $id <= 1) return null;
 		$row = $this->database->singleQuery("SELECT credential_revision FROM base3system_sysuser WHERE id = ".(int)$id
-			." AND mode IN (0,1,2) AND BINARY name = '".$this->database->escape($login)."'");
+			." AND mode IN (0,1,2) AND password_change_required = 0 AND BINARY name = '".$this->database->escape($login)."'");
 		return isset($row['credential_revision']) && !$this->database->isError() ? ['id'=>(string)$id,'revision'=>(string)$row['credential_revision']] : null;
 	}
 

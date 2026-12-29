@@ -66,8 +66,23 @@ class Base3SystemAuth extends AbstractAuth implements ICheck {
 		if ($this->guard !== null && ($row['name'] !== $username || !isset($row['credential_revision']) ||
 			!$this->guard->verifyAfterPassword((int)$row['id'], $row['name'], (int)$row['credential_revision'], $factor))) return null;
 
+		$flag = (string)($row['password_change_required'] ?? '0');
+		if (!in_array($flag, ['0','1'], true)) return null;
+		$required = $flag === '1';
+		if ($required) {
+			$new = $credentials === null ? ($_POST['initial_new_password'] ?? null) : ($credentials['initial_new_password'] ?? null);
+			if (!is_string($new) || strlen($new) < 12 || strlen($new) > 1024 || $new === $password) {
+				if ($credentials === null && $this->guard !== null) $_SESSION['base3_login_initial_password'] = $username;
+				// Opt-in structured denial is consumed by the existing remote interactive login adapter only.
+				return $credentials !== null && ($credentials['initial_password_challenge'] ?? false) === true
+					? ['passwordChangeRequired'=>true] : null;
+			}
+			if (!$this->replaceInitialPassword($row, $new)) return null;
+			$row['password_algorithm'] = Base3SystemPassword::CURRENT;
+			$row['password'] = null;
+		}
 		$algorithm = $row['password_algorithm'];
-		if (Base3SystemPassword::needsRehash($algorithm, $row['password'])) {
+		if (!$required && Base3SystemPassword::needsRehash($algorithm, $row['password'])) {
 			$replacement = Base3SystemPassword::hash($password);
 			if (!$this->replaceHash($row, $replacement)) {
 				if ($this->guard !== null) return null;
@@ -87,7 +102,7 @@ class Base3SystemAuth extends AbstractAuth implements ICheck {
 
 		if ($this->guard !== null && $credentials === null) {
 			if (!session_regenerate_id(true)) return null;
-			unset($_SESSION['base3_login_csrf']);
+			unset($_SESSION['base3_login_csrf'], $_SESSION['base3_login_initial_password']);
 		}
 		if ($this->verbose) echo "User " . $row["name"] . " loaded<br />";
 		return $row["name"];
@@ -95,7 +110,7 @@ class Base3SystemAuth extends AbstractAuth implements ICheck {
 
 	/** Read the one native account, leaving algorithm dispatch to the password owner. */
 	private function findAccount(string $username): ?array {
-		$row = $this->database->singleQuery("SELECT `id`, `name`, `mode`, `password`, `password_algorithm`".($this->guard !== null ? ", `credential_revision`" : "")."
+		$row = $this->database->singleQuery("SELECT `id`, `name`, `mode`, `password`, `password_algorithm`, `password_change_required`".($this->guard !== null ? ", `credential_revision`" : "")."
 			FROM `base3system_sysuser`
 			WHERE `name` = '" . $this->database->escape($username) . "' LIMIT 1");
 		if ($this->database->isError()) throw new \RuntimeException('Native password lookup failed.');
@@ -125,6 +140,19 @@ class Base3SystemAuth extends AbstractAuth implements ICheck {
 		return $affected === 1;
 	}
 
+	/** Atomic initial-password replacement: never authenticate the old credential after a concurrent change. */
+	private function replaceInitialPassword(array $row, #[\SensitiveParameter] string $password): bool {
+		$quote = fn(string $value): string => "'" . $this->database->escape($value) . "'";
+		$this->database->nonQuery("UPDATE base3system_sysuser SET password = ".$quote(Base3SystemPassword::hash($password))
+			.",password_algorithm = ".$quote(Base3SystemPassword::CURRENT).",password_change_required = 0,credential_revision = credential_revision + 1"
+			." WHERE id = ".(int)$row['id']." AND mode = ".(int)$row['mode']." AND BINARY name = ".$quote($row['name'])
+			." AND password_change_required = 1 AND BINARY password = ".$quote($row['password'])
+			." AND BINARY password_algorithm = ".$quote($row['password_algorithm'])
+			.($this->guard !== null ? " AND credential_revision = ".(int)$row['credential_revision'] : ""));
+		if ($this->database->isError()) throw new \RuntimeException('Initial password replacement failed.');
+		return $this->database->affectedRows() === 1;
+	}
+
 	private function isProtectedLoginPost(): bool {
 		$expected = $_SESSION['base3_login_csrf'] ?? null;
 		$provided = $_POST['login_csrf'] ?? null;
@@ -133,7 +161,7 @@ class Base3SystemAuth extends AbstractAuth implements ICheck {
 	}
 
 	public function logout() {
-		if ($this->guard !== null && $this->isProtectedLoginPost()) unset($_SESSION['authentication']);
+		if ($this->guard !== null && $this->isProtectedLoginPost()) unset($_SESSION['authentication'], $_SESSION['base3_login_initial_password']);
 	}
 
 	// Implementation of ICheck

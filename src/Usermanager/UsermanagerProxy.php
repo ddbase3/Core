@@ -101,7 +101,7 @@ class UsermanagerProxy implements IUsermanager {
 	 * Returns a user by technical ID (cached).
 	 */
 	public function getUserById(int|string $id): ?User {
-		$cacheKey = (string)$id;
+		$cacheKey = (is_int($id) ? 'id:' : 'key:').(string)$id;
 
 		if (array_key_exists($cacheKey, $this->cachedUsersById)) {
 			return $this->cachedUsersById[$cacheKey];

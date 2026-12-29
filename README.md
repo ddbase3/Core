@@ -185,3 +185,7 @@ session, CLI identity or external credential may replace it. The native identity
 validation callback still applies. No actor is authenticated when Auth is absent.
 All existing legacy masterpass clients must upgrade with their receiving server.
 The normal interactive and external credential authentication lifecycles are unchanged.
+
+## Native account switching and creation
+
+SessionAuth switches the existing active login to the target, regenerates the PHP session ID and retains only the original authentication record for explicit return. Every resumed switched session checks the original native administrator permission and both credential bindings. Migration 004 adds the native initial-password replacement flag; no existing account is marked. Native login requires an atomic password replacement before issuing the first authenticated identity.

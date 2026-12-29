@@ -35,14 +35,26 @@ final class Base3SystemAuthorizationService implements IAuthorizationService {
 
 	public function decide(AuthorizationRequest $request): AuthorizationDecision {
 		if ($request->authority !== $this->authority) return AuthorizationDecision::indeterminate('unknown_authority');
-		if ($request->subject !== null || $request->onBehalfOf !== null) {
+		if ($request->onBehalfOf !== null) {
 			return AuthorizationDecision::deny('unsupported_principal');
 		}
 		if ($request->resource !== null) {
 			return AuthorizationDecision::deny('resource_authorization_not_supported');
 		}
 		$permission = $request->permission;
-		foreach ($this->usermanager->getPermissions() as $available) {
+		$permissions = null;
+		if ($request->subject !== null) {
+			$subject = $request->subject;
+			if ($permission->scope !== 'system' || $permission->permission !== 'admin'
+				|| $subject->authority !== $this->authority || $subject->kind !== 'user') return AuthorizationDecision::deny('unsupported_principal');
+			$id = filter_var($subject->id, FILTER_VALIDATE_INT, ['options'=>['min_range'=>2]]);
+			if ($id === false || (string)$id !== (string)$subject->id) return AuthorizationDecision::deny('unsupported_principal');
+			$user = $this->usermanager instanceof \Base3\Core\Usermanager\Base3System\Base3SystemUsermanager
+				? $this->usermanager->getUserContextById($id) : $this->usermanager->getUserById($id);
+			if (!$user || (string)$user->id !== (string)$id || $user->credentialRevision === null) return AuthorizationDecision::deny('unknown_principal');
+			$permissions = $user->permissions;
+		}
+		foreach ($permissions ?? $this->usermanager->getPermissions() as $available) {
 			if ($available->scope === 'system' && $available->permission === 'admin') {
 				return AuthorizationDecision::allow('system_administrator');
 			}

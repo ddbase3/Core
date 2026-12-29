@@ -29,6 +29,6 @@ final class Base3SystemAccountMigrationProvider implements IDatabaseMigrationPro
 		if (!$this->isActive()) return [];
 		$database = $this->container->get(IDatabase::class);
 		if (!$database instanceof IDatabase) throw new \RuntimeException('Native BASE3 account database is unavailable.');
-		return [new Base3SystemPasswordAlgorithmMigration001($database), new Base3SystemAccountLifecycleMigration002($database), new Base3SystemAccountSecurityMigration003($database)];
+		return [new Base3SystemPasswordAlgorithmMigration001($database), new Base3SystemAccountLifecycleMigration002($database), new Base3SystemAccountSecurityMigration003($database), new Base3SystemInitialPasswordMigration004($database)];
 	}
 }

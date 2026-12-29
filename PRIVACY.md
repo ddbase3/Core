@@ -132,3 +132,7 @@ ability to represent native users; restrict possession and rotate compromised
 secrets. A shared writable token store is required for all workers serving
 the same installation; multi-node storage and clock synchronization need
 deployment verification.
+
+## Native account switching and creation
+
+A switched session retains two native identity bindings temporarily in the existing server-side PHP session, at most 30 minutes and never beyond the original deadline. Other session keys are cleared during each identity transition. Successful start/return are logged using the existing logger (scope accountsecurity); revocation/logout use the existing PHP security log to avoid re-entering authentication. Logs contain numeric native IDs and the event, not credentials. The existing session and log retention policies apply.
