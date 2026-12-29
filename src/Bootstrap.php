@@ -22,8 +22,6 @@ use Base3\CoreFoundation\Api\IBootstrap;
 use Base3\Core\Module\ModuleLifecycle;
 use Base3\Core\Module\ModuleLifecycleJournal;
 use Base3\CoreFoundation\Module\Api\IModuleLifecycleStatus;
-use Base3\CoreFoundation\Module\Dto\ModuleOperation;
-use RuntimeException;
 use Base3\CoreFoundation\Api\IClassMap;
 use Base3\CoreFoundation\Diagnostics\Api\IDiagnosticRunner;
 use Base3\Core\Diagnostics\DiagnosticRunner;
@@ -56,69 +54,10 @@ use Base3\Core\ServiceSelector\Standard\StandardServiceSelector;
 class Bootstrap implements IBootstrap {
 
 	public function run(): void {
-		$arguments = PHP_SAPI === 'cli' ? ($_SERVER['argv'] ?? []) : [];
-		$deployment = ($arguments[1] ?? null) === '--module-lifecycle' ? array_slice($arguments, 2) : null;
-		// Status only reads lifecycle evidence. All other lifecycle commands
-		// require exclusive access to composition, including the removal preview.
-		$operation = $deployment !== null && $deployment !== ['status'] ? LOCK_EX : LOCK_SH;
-		// Trusted deployment CLI waits for existing work; ordinary requests
-		// retain their non-blocking maintenance exclusion.
-		if ($deployment === null) $operation |= LOCK_NB;
 		$configuration = new ConfigFile();
-		$data = $configuration->getString('directories', 'data');
-		$directory = $data === '' ? false : realpath($data);
-		if ($directory === false || !is_dir($directory)) {
-			throw new RuntimeException('Module lifecycle requires a valid data directory.');
-		}
-		foreach ([DIR_ROOT, $_SERVER['DOCUMENT_ROOT'] ?? ''] as $public) {
-			$public = $public === '' ? false : realpath($public);
-			if ($public !== false && ($directory === $public
-				|| str_starts_with($directory . DIRECTORY_SEPARATOR, rtrim($public, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR))) {
-				throw new RuntimeException('Module lifecycle data must be outside the web root.');
-			}
-		}
-		$directory = rtrim($directory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
-		if (file_exists(DIR_TMP . 'module-lifecycle.json') || is_link(DIR_TMP . 'module-lifecycle.json')
-			|| file_exists(DIR_CNF . 'module-lifecycle.json') || is_link(DIR_CNF . 'module-lifecycle.json')) {
-			throw new RuntimeException('Relocate the existing module lifecycle journal to the data directory before starting BASE3.');
-		}
-		$lockFile = $directory . 'module-lifecycle.lock';
-		if (is_link($lockFile)) throw new RuntimeException('Module lifecycle lock must not be a symbolic link.');
-		$lock = fopen($lockFile, 'c+');
-		if ($lock === false) throw new RuntimeException('Cannot open the module lifecycle lock.');
-		try {
-			$wouldBlock = 0;
-			if (!flock($lock, $operation, $wouldBlock)) {
-				if ($wouldBlock) throw new RuntimeException('Module lifecycle maintenance is in progress.');
-				throw new RuntimeException('Cannot acquire the module lifecycle lock.');
-			}
-			$this->runComposition($deployment, $configuration, $directory);
-		} finally {
-			flock($lock, LOCK_UN);
-			fclose($lock);
-		}
-	}
-
-	/**
-	 * @param list<string>|null $deployment Trusted CLI operation or ordinary runtime
-	 */
-	private function runComposition(?array $deployment, IConfiguration $configuration, string $directory): void {
 		$registry = new ModuleRegistry();
-		$lifecycle = new ModuleLifecycle($registry, new ModuleLifecycleJournal($directory . 'module-lifecycle.json'));
-		if ($deployment !== null) {
-			$command = $deployment[0] ?? '';
-			if ($command === 'status' && count($deployment) === 1) {
-				echo json_encode($lifecycle->getStatuses(), JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . PHP_EOL;
-				return;
-			}
-			$operation = ModuleOperation::tryFrom($command);
-			if ($operation === null || count($deployment) !== ($operation === ModuleOperation::UNINSTALL ? 3 : 2)) {
-				throw new RuntimeException('Usage: php index.php --module-lifecycle status | <install|adopt|activate|update|deactivate|preview|uninstall> <module> [uninstall-plan-digest]');
-			}
-			$selected = $lifecycle->begin($operation, $deployment[1], $deployment[2] ?? null);
-		} else {
-			$selected = $lifecycle->runtimeModules();
-		}
+		$lifecycle = new ModuleLifecycle($registry, $this->historicalJournal($configuration));
+		$selected = $lifecycle->runtimeModules();
 
 		// container
 		$container = new ServiceLocator();
@@ -148,8 +87,6 @@ class Bootstrap implements IBootstrap {
 			->set('middlewares', [])
 		;
 
-		// Explicit deployment work always regenerates the same selected classmap.
-		if ($deployment !== null) $container->get(IClassMap::class)->generate(true);
 
 		// hooks
 		$hookManager = $container->get(IHookManager::class);
@@ -162,12 +99,6 @@ class Bootstrap implements IBootstrap {
 		foreach ($plugins as $plugin) $plugin->init();
 		$hookManager->dispatch('bootstrap.start');
 
-		if ($deployment !== null) {
-			$plan = $lifecycle->complete($container->get(IClassMap::class), $container->get(IMigrationRunner::class));
-			echo json_encode($plan === null ? ['status' => 'completed'] : ['plan' => $plan->toArray(), 'digest' => $plan->digest($deployment[1], $lifecycle->getStatuses()[$deployment[1]]->sourceVersion)], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . PHP_EOL;
-			return;
-		}
-
 		// migrations
 		$container->get(IMigrationRunner::class)->migrate();
 		$hookManager->dispatch('bootstrap.migrated');
@@ -176,5 +107,18 @@ class Bootstrap implements IBootstrap {
 		$serviceSelector = $container->get(IServiceSelector::class);
 		echo $serviceSelector->go();
 		$hookManager->dispatch('bootstrap.finish');
+	}
+
+	/** Locate existing private evidence for diagnostics only. No journal or lock is created. */
+	private function historicalJournal(IConfiguration $configuration): ?ModuleLifecycleJournal {
+		$data = $configuration->getString('directories', 'data');
+		$directory = $data === '' ? false : realpath($data);
+		if ($directory === false || !is_dir($directory)) return null;
+		foreach ([DIR_ROOT, $_SERVER['DOCUMENT_ROOT'] ?? ''] as $public) {
+			$public = $public === '' ? false : realpath($public);
+			if ($public !== false && ($directory === $public
+				|| str_starts_with($directory . DIRECTORY_SEPARATOR, rtrim($public, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR))) return null;
+		}
+		return new ModuleLifecycleJournal(rtrim($directory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'module-lifecycle.json');
 	}
 }

@@ -23,7 +23,7 @@ use Base3\CoreFoundation\Database\Api\IDatabase;
 use Base3\CoreFoundation\Migration\Api\IDatabaseMigration;
 use Base3\CoreFoundation\Migration\Api\IDatabaseMigrationProvider;
 use Base3\CoreFoundation\Migration\Api\ILegacyDatabaseMigration;
-use Base3\CoreFoundation\Migration\Api\IModuleMigrationRunner;
+use Base3\CoreFoundation\Migration\Api\IMigrationRunner;
 use Base3\CoreFoundation\Migration\Exception\MigrationException;
 use ReflectionClass;
 use Throwable;
@@ -31,7 +31,7 @@ use Throwable;
 /**
  * Runs database migrations provided by active migration providers.
  */
-final class DatabaseMigrationRunner implements IModuleMigrationRunner {
+final class DatabaseMigrationRunner implements IMigrationRunner {
 
 	private const LOCK_NAME = 'database_migrations';
 
@@ -74,34 +74,6 @@ final class DatabaseMigrationRunner implements IModuleMigrationRunner {
 			} finally {
 				if ($failIfLockBusy) $this->forceReleaseLock();
 				else $this->releaseLock();
-			}
-		});
-	}
-
-	public function forgetRemovedProviders(string $module, array $providers): void {
-		if (!$providers) return;
-		$this->database->withConnectionScope(function() use ($module, $providers) {
-			$owned = [];
-			foreach ($this->classMap->getInstancesByAppInterface($module, IDatabaseMigrationProvider::class, true) as $provider) {
-				if (!$provider instanceof IDatabaseMigrationProvider) throw new MigrationException('Unresolvable migration provider.');
-				$owned[] = $provider::getName();
-			}
-			$all = [];
-			foreach ($this->classMap->getInstancesByInterface(IDatabaseMigrationProvider::class) as $provider) {
-				if (!$provider instanceof IDatabaseMigrationProvider) throw new MigrationException('Unresolvable migration provider.');
-				$all[] = $provider::getName();
-			}
-			foreach ($providers as $name) {
-				if (!in_array($name, $owned, true) || count(array_keys($all, $name, true)) !== 1) {
-					throw new MigrationException('Migration history is not uniquely owned by the selected module.');
-				}
-			}
-			$this->repository->ensureReady();
-			if (!$this->lock->acquire(self::LOCK_NAME)) throw new MigrationException('Database migrations are already running.');
-			try {
-				$this->repository->forgetProviders($providers);
-			} finally {
-				$this->forceReleaseLock();
 			}
 		});
 	}

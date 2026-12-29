@@ -18,12 +18,12 @@
 
 namespace Base3\Core\Migration\No;
 
-use Base3\CoreFoundation\Migration\Api\IModuleMigrationRunner;
+use Base3\CoreFoundation\Migration\Api\IMigrationRunner;
 
 /**
  * Default no-op migration runner for projects without database migrations.
  */
-final class NoMigrationRunner implements IModuleMigrationRunner {
+final class NoMigrationRunner implements IMigrationRunner {
 
 	public function migrate(): void {
 	}
@@ -31,7 +31,4 @@ final class NoMigrationRunner implements IModuleMigrationRunner {
 		$this->migrate();
 	}
 
-	public function forgetRemovedProviders(string $module, array $providers): void {
-		if ($providers) throw new \LogicException('Database-free composition has no migration ledger.');
-	}
 }

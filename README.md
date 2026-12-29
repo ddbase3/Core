@@ -16,9 +16,9 @@ The existing `DatabaseLogger` and `ScopedDatabaseLogger` expose the database rec
 
 `CorePlugin::init()` registers the lazy shared `FixedSettingsDefinitionAvailability` helper with `NOOVERWRITE`. The optional `fixedSettingsDefinitionOverrides` parameter is a flat map of exact definition names to booleans. Core deliberately does not register an empty parameter, so a host can supply its defaults with `IContainer::PARAMETER | IContainer::NOOVERWRITE` regardless of Core initialization order. The final project composition sets the same parameter with `IContainer::PARAMETER` (without `NOOVERWRITE`). The whole map is replaced, not merged. An omitted parameter or name leaves the definition default unchanged. Do not resolve runtime services before composition finishes. Custom bootstraps that bypass CorePlugin must provide the same lazy helper binding.
 
-## Controlled module lifecycle
+## Automatic module discovery
 
-See [module lifecycle](docs/module-lifecycle.md) for deployment operations, ownership, prerequisites, recovery and verification. IPlugin initialization remains composition only.
+All present valid module manifests participate in the ordinary composition in dependency order. No install, activate, update, deactivate or uninstall command is required. The configured migration runner remains responsible for versioned schema changes. See [module discovery](docs/module-lifecycle.md). IPlugin initialization remains composition only.
 
 ## ClassMap interface discovery
 

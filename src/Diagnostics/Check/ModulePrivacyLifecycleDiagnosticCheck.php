@@ -24,8 +24,6 @@ use Base3\CoreFoundation\Diagnostics\Base\AbstractSourceDiagnosticCheck;
 use Base3\CoreFoundation\Diagnostics\Dto\DiagnosticCheckResult;
 use Base3\CoreFoundation\Diagnostics\Inspection\PhpSourceInspector;
 use Base3\CoreFoundation\Module\Api\IModuleLifecycleStatus;
-use Base3\CoreFoundation\Module\Api\IModuleLifecycleParticipant;
-use Base3\CoreFoundation\Module\Base\AbstractModuleLifecycleParticipant;
 use Base3\CoreFoundation\Module\Dto\ModuleStatus;
 use Base3\CoreFoundation\Privacy\Api\IPrivacyProvider;
 use Base3\CoreFoundation\Privacy\Base\AbstractPrivacyProvider;
@@ -78,7 +76,6 @@ final class ModulePrivacyLifecycleDiagnosticCheck extends AbstractSourceDiagnost
 			}
 			if ($record->state === ModuleStatus::REMOVED) continue;
 			$privacy = 0;
-			$lifecycle = 0;
 			foreach ($inventory->sourceFiles($root) as $file) {
 				$source = $inspector->inspect($file);
 				if ($source['error'] !== null) {
@@ -87,11 +84,8 @@ final class ModulePrivacyLifecycleDiagnosticCheck extends AbstractSourceDiagnost
 				}
 				if (!$source['classType'] || $source['abstractType']) continue;
 				if (in_array(IPrivacyProvider::class, $source['interfaces'], true) || $source['parent'] === AbstractPrivacyProvider::class) $privacy++;
-				if (in_array(IModuleLifecycleParticipant::class, $source['interfaces'], true) || $source['parent'] === AbstractModuleLifecycleParticipant::class) $lifecycle++;
 			}
 			$declaration = $read['manifest']['lifecycle'] ?? null;
-			if ($declaration === 'managed' && $lifecycle !== 1) $warnings[] = $name . ': lifecycle_participant_unverified';
-			if ($declaration === 'declarative' && $lifecycle) $failures[] = $name . ': conflicting_lifecycle_declaration';
 			if ($declaration !== 'declarative' && $privacy === 0) $warnings[] = $name . ': privacy_provider_unverified';
 		}
 		return $this->report($failures, $warnings, count($statuses));

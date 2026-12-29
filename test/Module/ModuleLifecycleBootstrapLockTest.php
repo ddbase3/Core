@@ -19,9 +19,7 @@
 namespace Base3\Core\Test\Module;
 
 use Base3\Core\Bootstrap;
-use Base3\Core\Module\ModuleLifecycleJournal;
 use Base3\CoreFoundation\Api\IBootstrap;
-use Base3\CoreFoundation\Module\Dto\ModuleStatus;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 
@@ -57,6 +55,28 @@ final class ModuleLifecycleBootstrapLockTest extends TestCase {
 			'lifecycle' => 'declarative'
 		];
 		self::assertNotFalse(file_put_contents($this->directory . '/web/plugin/LockFixture/base3.json', json_encode($manifest, JSON_THROW_ON_ERROR)));
+		self::assertTrue(mkdir($this->directory . '/web/plugin/LockFixture/src'));
+		$plugin = <<<'PHP_FIXTURE'
+<?php declare(strict_types=1);
+namespace Base3\LockFixture;
+use Base3\CoreFoundation\Api\IContainer;
+use Base3\CoreFoundation\Api\IPlugin;
+use Base3\CoreFoundation\Migration\Api\IMigrationRunner;
+use Base3\CoreFoundation\ServiceSelector\Api\IServiceSelector;
+final class FixturePlugin implements IPlugin {
+	public function __construct(private readonly IContainer $container) {}
+	public static function getName(): string { return 'fixtureplugin'; }
+	public function init() {
+		$this->container->set(IMigrationRunner::class, new class implements IMigrationRunner {
+			public function migrate(): void { echo 'migrated;'; }
+		}, IContainer::SHARED);
+		$this->container->set(IServiceSelector::class, new class implements IServiceSelector {
+			public function go(): string { return 'served'; }
+		}, IContainer::SHARED);
+	}
+}
+PHP_FIXTURE;
+		file_put_contents($this->directory . '/web/plugin/LockFixture/src/FixturePlugin.php', $plugin);
 	}
 
 	protected function tearDown(): void {
@@ -139,73 +159,36 @@ PHP_CHILD;
 		return ['exit'=>$status['exitcode'] >= 0 ? $status['exitcode'] : $closed, 'stdout'=>$stdout, 'stderr'=>$stderr];
 	}
 
-	public function testStatusSharesRegularLockAndConcurrentInstallationsWaitAndSerialize(): void {
-		$lock = fopen($this->directory . '/data/module-lifecycle.lock', 'c+');
-		self::assertIsResource($lock);
-		try {
-			self::assertTrue(flock($lock, LOCK_SH | LOCK_NB));
-			$status = $this->collectBootstrapLockProcess($this->launchBootstrapLockProcess(['--module-lifecycle','status']));
-			self::assertSame(0, $status['exit'], $status['stderr']);
-			self::assertSame(ModuleStatus::AVAILABLE, json_decode($status['stdout'], true, 512, JSON_THROW_ON_ERROR)['LockFixture']['state']);
-
-			$first = $this->launchBootstrapLockProcess(['--module-lifecycle','install','LockFixture']);
-			$second = $this->launchBootstrapLockProcess(['--module-lifecycle','install','LockFixture']);
-			// Give both initialized processes the opportunity to enter flock().
-			usleep(200000);
-			self::assertTrue(proc_get_status($this->children[$first]['process'])['running']);
-			self::assertTrue(proc_get_status($this->children[$second]['process'])['running']);
-			self::assertFileDoesNotExist($this->directory . '/data/module-lifecycle.json');
-			self::assertTrue(flock($lock, LOCK_UN));
-
-			$results = [$this->collectBootstrapLockProcess($first), $this->collectBootstrapLockProcess($second)];
-			usort($results, static fn(array $a, array $b): int => $a['exit'] <=> $b['exit']);
-			self::assertSame(0, $results[0]['exit'], $results[0]['stderr']);
-			self::assertSame('completed', json_decode($results[0]['stdout'], true, 512, JSON_THROW_ON_ERROR)['status']);
-			self::assertSame(1, $results[1]['exit']);
-			self::assertStringContainsString('Invalid lifecycle transition: inactive', $results[1]['stderr']);
-			$journal = new ModuleLifecycleJournal($this->directory . '/data/module-lifecycle.json');
-			self::assertSame(ModuleStatus::INACTIVE, $journal->read()['LockFixture']['state']);
-			self::assertNull($journal->read()['LockFixture']['pending']);
-		} finally {
-			flock($lock, LOCK_UN);
-			fclose($lock);
-		}
-	}
-
-	public function testStatusWaitsDuringExclusiveMaintenanceButOrdinaryBootstrapFailsFast(): void {
+	public function testConcurrentRequestsProceedWithoutTheOldLifecycleLock(): void {
 		$lock = fopen($this->directory . '/data/module-lifecycle.lock', 'c+');
 		self::assertIsResource($lock);
 		try {
 			self::assertTrue(flock($lock, LOCK_EX | LOCK_NB));
-			$status = $this->launchBootstrapLockProcess(['--module-lifecycle','status']);
-			usleep(200000);
-			self::assertTrue(proc_get_status($this->children[$status]['process'])['running']);
-			$ordinary = $this->collectBootstrapLockProcess($this->launchBootstrapLockProcess([]));
-			self::assertSame(1, $ordinary['exit']);
-			self::assertStringContainsString('Module lifecycle maintenance is in progress.', $ordinary['stderr']);
-			self::assertTrue(flock($lock, LOCK_UN));
-			$result = $this->collectBootstrapLockProcess($status);
-			self::assertSame(0, $result['exit'], $result['stderr']);
-			self::assertSame(ModuleStatus::AVAILABLE, json_decode($result['stdout'], true, 512, JSON_THROW_ON_ERROR)['LockFixture']['state']);
-			self::assertFileDoesNotExist($this->directory . '/data/module-lifecycle.json');
+			$history = '{"format":1,"modules":{"LockFixture":{"state":"inactive","version":"1.0.0","pending":null}}}';
+			file_put_contents($this->directory . '/data/module-lifecycle.json', $history);
+			$first = $this->collectBootstrapLockProcess($this->launchBootstrapLockProcess([]));
+			self::assertSame(0, $first['exit'], $first['stderr']);
+			self::assertSame('migrated;served', $first['stdout']);
+			$a = $this->launchBootstrapLockProcess([]);
+			$b = $this->launchBootstrapLockProcess([]);
+			foreach ([$a,$b] as $child) {
+				$result = $this->collectBootstrapLockProcess($child);
+				self::assertSame(0, $result['exit'], $result['stderr']);
+				self::assertSame('migrated;served', $result['stdout']);
+			}
+			self::assertSame($history, file_get_contents($this->directory . '/data/module-lifecycle.json'));
 		} finally {
 			flock($lock, LOCK_UN);
 			fclose($lock);
 		}
 	}
 
-	public function testCacheRemovalPreservesActiveModule(): void {
-		foreach (['install', 'activate'] as $operation) {
-			$result = $this->collectBootstrapLockProcess($this->launchBootstrapLockProcess(['--module-lifecycle', $operation, 'LockFixture']));
-			self::assertSame(0, $result['exit'], $result['stderr']);
-		}
-		foreach (glob($this->directory . '/web/tmp/*') as $file) {
-			self::assertTrue(unlink($file));
-		}
-		$result = $this->collectBootstrapLockProcess($this->launchBootstrapLockProcess(['--module-lifecycle', 'status']));
+	public function testDatabaseFreeBootstrapDoesNotRequireDataDirectoryOrJournal(): void {
+		unlink($this->directory . '/web/cnf/config.ini');
+		$result = $this->collectBootstrapLockProcess($this->launchBootstrapLockProcess([]));
 		self::assertSame(0, $result['exit'], $result['stderr']);
-		self::assertSame(ModuleStatus::ACTIVE, json_decode($result['stdout'], true, 512, JSON_THROW_ON_ERROR)['LockFixture']['state']);
-		self::assertFileExists($this->directory . '/data/module-lifecycle.json');
+		self::assertSame('migrated;served', $result['stdout']);
+		self::assertFileDoesNotExist($this->directory . '/data/module-lifecycle.json');
+		self::assertFileDoesNotExist($this->directory . '/data/module-lifecycle.lock');
 	}
-
 }

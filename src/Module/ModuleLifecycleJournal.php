@@ -21,7 +21,7 @@ namespace Base3\Core\Module;
 use RuntimeException;
 
 /**
- * Durable deployment evidence needed before the normal state-store composition.
+ * Read-only historical deployment evidence.
  * This private ledger stores no source paths, accounts, credentials or payloads.
  */
 final class ModuleLifecycleJournal {
@@ -56,33 +56,4 @@ final class ModuleLifecycleJournal {
 		return $data['modules'];
 	}
 
-	/**
-	 * Replace evidence atomically. Caller owns the deployment lock.
-	 * @param array<string,array> $records Exact complete journal snapshot
-	 * @return void
-	 * @throws \Throwable If persistence fails; previous file remains authoritative
-	 */
-	public function write(array $records): void {
-		$data = json_encode(['format' => 1, 'modules' => $records], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . "\n";
-		$temp = tempnam(dirname($this->file), '.module-lifecycle-');
-		if ($temp === false) throw new RuntimeException('Cannot create lifecycle journal.');
-		if (realpath(dirname($temp)) !== realpath(dirname($this->file))) {
-			unlink($temp);
-			throw new RuntimeException('Lifecycle journal directory is not writable.');
-		}
-		try {
-			$handle = fopen($temp, 'wb');
-			if ($handle === false) throw new RuntimeException('Cannot open lifecycle journal.');
-			try {
-				if (fwrite($handle, $data) !== strlen($data) || !fflush($handle) || !fsync($handle)) {
-					throw new RuntimeException('Cannot persist lifecycle journal.');
-				}
-			} finally {
-				fclose($handle);
-			}
-			if (!rename($temp, $this->file)) throw new RuntimeException('Cannot commit lifecycle journal.');
-		} finally {
-			if (is_file($temp)) unlink($temp);
-		}
-	}
 }
