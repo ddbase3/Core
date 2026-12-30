@@ -19,6 +19,7 @@
 namespace Base3\Core\Accesscontrol\Authentication;
 
 use Base3\CoreFoundation\Accesscontrol\AbstractAuth;
+use Base3\CoreFoundation\Accesscontrol\InteractiveLoginSession;
 use Base3\CoreFoundation\Api\ICheck;
 use Base3\CoreFoundation\Session\Api\ISession;
 use Base3\CoreFoundation\Session\Api\IPersistentSession;
@@ -95,6 +96,7 @@ class SessionAuth extends AbstractAuth implements ICheck, IAccountSwitchSession 
 	}
 
 	public function keep($userid) {
+		$remember = InteractiveLoginSession::takeRememberPreference($userid);
 		if ($userid == null) return;
 		if ($this->nativeId !== null) {
 			$binding = $this->resumedLogin === $userid ? $this->resumedBinding : $this->resolveBinding($userid);
@@ -118,8 +120,9 @@ class SessionAuth extends AbstractAuth implements ICheck, IAccountSwitchSession 
 				$fresh = $this->resumedLogin === null && $this->loginSessionId !== '' && $this->session->started()
 					&& $this->session->getId() !== $this->loginSessionId
 					&& ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['login'])
-					&& ($_POST['username'] ?? null) === $userid && isset($binding['credential_revision']);
-				if ($fresh && ($_POST['remember_login'] ?? null) === '1') {
+					&& ($remember !== null || (!isset($_POST['login_step']) && ($_POST['username'] ?? null) === $userid))
+					&& isset($binding['credential_revision']);
+				if ($fresh && ($remember ?? (($_POST['remember_login'] ?? null) === '1'))) {
 					$expires = time() + $this->session->getRememberLifetime();
 					if ($this->session->setCookieExpiry($expires)) $authentication['remember_until'] = $expires;
 				} elseif (!$fresh && $this->resumedLogin === $userid && isset($_SESSION['authentication']['remember_until'])) {

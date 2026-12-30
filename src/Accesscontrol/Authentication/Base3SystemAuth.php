@@ -21,13 +21,21 @@ namespace Base3\Core\Accesscontrol\Authentication;
 use Base3\Core\ServiceLocator;
 use Base3\CoreFoundation\Accesscontrol\AbstractAuth;
 use Base3\CoreFoundation\Api\ICheck;
+use Base3\CoreFoundation\Accesscontrol\InteractiveLoginSession;
+use Base3\CoreFoundation\Accesscontrol\Api\IAccountLoginGuard;
+use Base3\CoreFoundation\State\Api\IStateStore;
 
 class Base3SystemAuth extends AbstractAuth implements ICheck {
 
 	private $servicelocator;
 	private $database;
 
-	public function __construct(private readonly ?\Base3\CoreFoundation\Accesscontrol\Api\IAccountLoginGuard $guard = null) {
+	private const LOGIN_TTL = 300;
+
+	public function __construct(
+		private readonly ?IAccountLoginGuard $guard = null,
+		private readonly ?IStateStore $state = null
+	) {
 		$this->servicelocator = ServiceLocator::getInstance();
 		$this->database = $this->servicelocator->get('database');
 	}
@@ -41,21 +49,48 @@ class Base3SystemAuth extends AbstractAuth implements ICheck {
 	// Implementation of IAuthentication
 
 	public function login(#[\SensitiveParameter] ?array $credentials = null) {
-		if ($this->database == null) return null;
-
-		if ($credentials === null) {
-			if ($this->guard !== null && !$this->isProtectedLoginPost()) return null;
-			if (!isset($_REQUEST["login"])) return null;
-			if (!isset($_REQUEST["username"]) || !isset($_REQUEST["password"])) return null;
-			$username = $this->guard !== null ? ($_POST["username"] ?? null) : $_REQUEST["username"];
-			$password = $this->guard !== null ? ($_POST["password"] ?? null) : $_REQUEST["password"];
-		} else {
-			if (!isset($credentials["username"], $credentials["password"])) return null;
-			$username = $credentials["username"];
-			$password = $credentials["password"];
+		if ($this->database === null) return null;
+		if ($credentials !== null) return $this->authenticateCredentials($credentials, null, false);
+		if ($this->guard !== null) {
+			return InteractiveLoginSession::submit(
+				fn(#[\SensitiveParameter] array $input) => $this->authenticateCredentials($input, 'local', false), true
+			);
 		}
+		if (!isset($_REQUEST['login'], $_REQUEST['username'], $_REQUEST['password'])) return null;
+		// Unguarded local hosts still use their established one-step input.
+		$input = $_REQUEST;
+		if (($input['login_step'] ?? null) === 'password') unset($input['login_step']);
+		return $this->authenticateCredentials($input, null, true);
+	}
+
+	/**
+	 * Continue the existing explicit native login under an already authenticated
+	 * technical caller. The binding is supplied by the owning microservice,
+	 * never from the user's submitted credentials or the XRM browser session.
+	 * @param array<string,mixed> $credentials Explicit login material.
+	 * @param string $caller Verified technical credential binding.
+	 * @return string|array|null Exact verified login, continuation or denial.
+	 * @throws \Throwable On infrastructure failure.
+	 */
+	public function loginForCaller(#[\SensitiveParameter] array $credentials, string $caller): string|array|null {
+		if ($this->database === null || $caller === '' || $caller === 'local') return null;
+		return $this->authenticateCredentials($credentials, $caller, false);
+	}
+
+	/** The single password verification and finalization path, also for existing complete credential calls. */
+	private function authenticateCredentials(#[\SensitiveParameter] array $credentials, ?string $caller, bool $localLegacy): string|array|null {
+		$step = $credentials['login_step'] ?? null;
+		if ($step !== null) {
+			if ($this->guard === null || $this->state === null || $caller === null) return null;
+			if (in_array($step, ['factor','initial_password','cancel'], true)) {
+				return $this->continueLogin($credentials, $caller, $step);
+			}
+			if ($step !== 'password') return null;
+		}
+		$username = $credentials['username'] ?? null;
+		$password = $credentials['password'] ?? null;
 		if (!is_string($username) || !is_string($password)) return null;
-		$factor = $credentials === null ? ($_POST['factor'] ?? '') : ($credentials['factor'] ?? '');
+		$factor = $credentials['factor'] ?? '';
 		if ($this->guard !== null && (!is_string($factor) || strlen($factor) > 128 ||
 			$username === '' || strlen($username) > 255 || strlen($password) > 4096 ||
 			!$this->guard->allowAttempt($username))) return null;
@@ -63,49 +98,137 @@ class Base3SystemAuth extends AbstractAuth implements ICheck {
 		$this->database->connect();
 		$row = $this->findAccount($username);
 		if (!$this->verified($row, $password)) return null;
-		if ($this->guard !== null && ($row['name'] !== $username || !isset($row['credential_revision']) ||
-			!$this->guard->verifyAfterPassword((int)$row['id'], $row['name'], (int)$row['credential_revision'], $factor))) return null;
+		if ($this->guard !== null && ($row['name'] !== $username || !isset($row['credential_revision']))) return null;
 
 		$flag = (string)($row['password_change_required'] ?? '0');
 		if (!in_array($flag, ['0','1'], true)) return null;
 		$required = $flag === '1';
+
+		if ($step === 'password') {
+			// A continuation may only be issued after correct password verification.
+			// The existing remote initial-password policy is not changed.
+			$initialEnabled = ($credentials['initial_password_challenge'] ?? false) === true;
+			if ($required && !$initialEnabled) return null;
+			$needsFactor = $this->guard->requiresFactorAfterPassword((int)$row['id'], $row['name'], (int)$row['credential_revision']);
+			if ($needsFactor === null) return null;
+			if ($needsFactor) {
+				return $this->issueChallenge($this->proof($row, $caller, $password, 'factor'));
+			}
+			// Even when not enrolled, the guard revalidates the account/revision.
+			if (!$this->guard->verifyAfterPassword((int)$row['id'], $row['name'], (int)$row['credential_revision'], '')) return null;
+			if ($required) return $this->issueChallenge($this->proof($row, $caller, $password, 'initial_password'));
+		} elseif ($this->guard !== null &&
+			!$this->guard->verifyAfterPassword((int)$row['id'], $row['name'], (int)$row['credential_revision'], $factor)) return null;
+
 		if ($required) {
-			$new = $credentials === null ? ($_POST['initial_new_password'] ?? null) : ($credentials['initial_new_password'] ?? null);
-			if (!is_string($new) || strlen($new) < 12 || strlen($new) > 1024 || $new === $password) {
-				if ($credentials === null && $this->guard !== null) $_SESSION['base3_login_initial_password'] = $username;
-				// Opt-in structured denial is consumed by the existing remote interactive login adapter only.
-				return $credentials !== null && ($credentials['initial_password_challenge'] ?? false) === true
-					? ['passwordChangeRequired'=>true] : null;
+			$new = $credentials['initial_new_password'] ?? null;
+			if (!$this->validInitialPassword($row, $new)) {
+				return ($credentials['initial_password_challenge'] ?? false) === true ? ['passwordChangeRequired'=>true] : null;
 			}
 			if (!$this->replaceInitialPassword($row, $new)) return null;
-			$row['password_algorithm'] = Base3SystemPassword::CURRENT;
-			$row['password'] = null;
-		}
-		$algorithm = $row['password_algorithm'];
-		if (!$required && Base3SystemPassword::needsRehash($algorithm, $row['password'])) {
-			$replacement = Base3SystemPassword::hash($password);
-			if (!$this->replaceHash($row, $replacement)) {
+		} elseif (Base3SystemPassword::needsRehash($row['password_algorithm'], $row['password'])) {
+			if (!$this->replaceHash($row, Base3SystemPassword::hash($password))) {
 				if ($this->guard !== null) return null;
-				// A concurrent login may already have upgraded the hash. Re-read
-				// and verify, without retrying the write or authenticating stale data.
+				// Preserve the existing unguarded concurrent rehash behavior.
 				$current = $this->findAccount($row['name']);
 				if (!$this->verified($current, $password) || (int)$current['id'] !== (int)$row['id']) return null;
 				$row = $current;
 			}
 		}
-
-		// The existing local switch-user behavior must never apply to remote credentials.
-		if ($this->guard === null && $credentials === null && isset($_REQUEST["switchuser"]) && is_string($_REQUEST["switchuser"]) && (int)$row["mode"] === 2) {
-			if ($this->verbose) echo "User " . $_REQUEST["switchuser"] . " loaded<br />";
-			return $_REQUEST["switchuser"];
+		if ($this->guard === null && $localLegacy && isset($_REQUEST['switchuser']) && is_string($_REQUEST['switchuser']) && (int)$row['mode'] === 2) {
+			if ($this->verbose) echo "User " . $_REQUEST['switchuser'] . " loaded<br />";
+			return $_REQUEST['switchuser'];
 		}
+		return $this->identity($row);
+	}
 
-		if ($this->guard !== null && $credentials === null) {
-			if (!session_regenerate_id(true)) return null;
-			unset($_SESSION['base3_login_csrf'], $_SESSION['base3_login_initial_password']);
+	private function validInitialPassword(#[\SensitiveParameter] array $row, #[\SensitiveParameter] mixed $password): bool {
+		return is_string($password) && strlen($password) >= 12 && strlen($password) <= 1024
+			&& !Base3SystemPassword::verify($row['password_algorithm'], $row['password'], $password);
+	}
+
+	private function identity(array $row): string {
+		if ($this->verbose) echo "User " . htmlspecialchars($row['name'], ENT_QUOTES, 'UTF-8') . " loaded<br />";
+		return $row['name'];
+	}
+
+	private function key(string $challenge): string {
+		return 'base3.login.challenge.'.hash('sha256', $challenge);
+	}
+
+	/** Password proof contains neither the password nor a usable session identity. */
+	private function proof(#[\SensitiveParameter] array $row, string $caller, #[\SensitiveParameter] string $password, string $step): array {
+		$required = (string)($row['password_change_required'] ?? '0') === '1';
+		return ['id'=>(int)$row['id'],'login'=>$row['name'],'mode'=>(int)$row['mode'],
+			'revision'=>(int)$row['credential_revision'],'required'=>$required,'credential'=>$this->fingerprint($row),
+			'caller'=>$caller,'step'=>$step,'expiresAt'=>time()+self::LOGIN_TTL,
+			// Only the pending replacement hash is retained, and only when a rehash is needed.
+			'replacement'=>!$required && Base3SystemPassword::needsRehash($row['password_algorithm'], $row['password'])
+				? Base3SystemPassword::hash($password) : null];
+	}
+
+	private function fingerprint(#[\SensitiveParameter] array $row): string {
+		return hash('sha256', json_encode([$row['password_algorithm'],$row['password']], JSON_THROW_ON_ERROR));
+	}
+
+	private function matchesProof(?array $row, #[\SensitiveParameter] array $proof): bool {
+		return $row !== null && isset($row['id'],$row['name'],$row['mode'],$row['credential_revision'],$row['password'],$row['password_algorithm'])
+			&& (int)$row['id'] === $proof['id'] && $row['name'] === $proof['login']
+			&& (int)$row['mode'] === $proof['mode'] && in_array((int)$row['mode'], [0,1,2], true)
+			&& (int)$row['credential_revision'] === $proof['revision']
+			&& (string)($row['password_change_required'] ?? '0') === ($proof['required'] ? '1' : '0')
+			&& hash_equals($proof['credential'], $this->fingerprint($row));
+	}
+
+	/** Rotate the single-use handle on retry, without extending the original deadline. */
+	private function issueChallenge(#[\SensitiveParameter] array $proof, bool $rejected = false): ?array {
+		$ttl = $proof['expiresAt'] - time();
+		if ($ttl <= 0) return null;
+		$challenge = bin2hex(random_bytes(32));
+		if (!$this->state->setIfNotExists($this->key($challenge), $proof, $ttl)) {
+			throw new \RuntimeException('Could not reserve interactive login challenge.');
 		}
-		if ($this->verbose) echo "User " . $row["name"] . " loaded<br />";
-		return $row["name"];
+		return [($proof['step'] === 'factor' ? 'factorRequired' : 'passwordChangeRequired')=>true,
+			'challenge'=>$challenge,'expiresAt'=>$proof['expiresAt'],'rejected'=>$rejected];
+	}
+
+	private function continueLogin(#[\SensitiveParameter] array $credentials, string $caller, string $step): string|array|null {
+		$challenge = $credentials['challenge'] ?? null;
+		if (!is_string($challenge) || !preg_match('/^[a-f0-9]{64}$/D', $challenge)) return null;
+		$key = $this->key($challenge);
+		$proof = $this->state->get($key);
+		if (!is_array($proof) || ($proof['caller'] ?? null) !== $caller ||
+			!is_int($proof['expiresAt'] ?? null) || $proof['expiresAt'] <= time()) return null;
+		if ($step !== 'cancel' && ($proof['step'] ?? null) !== $step) return null;
+		// Atomically claim this unique, never-recreated key before consuming a factor.
+		// A second parallel request cannot perform any verification or write.
+		if (!$this->state->delete($key) || $proof['expiresAt'] <= time() || $step === 'cancel') return null;
+		$this->database->connect();
+		$row = $this->findAccount($proof['login']);
+		if (!$this->matchesProof($row, $proof)) return null;
+		if (!$this->guard->allowAttempt($proof['login'])) return $this->issueChallenge($proof, true);
+
+		if ($step === 'factor') {
+			if ($this->guard->requiresFactorAfterPassword($proof['id'], $proof['login'], $proof['revision']) !== true) return null;
+			$factor = $credentials['factor'] ?? null;
+			if (!is_string($factor) || strlen($factor) > 128 ||
+				!$this->guard->verifyAfterPassword($proof['id'], $proof['login'], $proof['revision'], $factor)) {
+				return $this->matchesProof($this->findAccount($proof['login']), $proof) ? $this->issueChallenge($proof, true) : null;
+			}
+			$row = $this->findAccount($proof['login']);
+			if (!$this->matchesProof($row, $proof) || $proof['expiresAt'] <= time()) return null;
+			if ($proof['required']) {
+				$proof['step'] = 'initial_password';
+				return $this->issueChallenge($proof);
+			}
+			if ($proof['replacement'] !== null && !$this->replaceHash($row, $proof['replacement'])) return null;
+		} else {
+			if (!$proof['required']) return null;
+			$new = $credentials['initial_new_password'] ?? null;
+			if (!$this->validInitialPassword($row, $new)) return $this->issueChallenge($proof, true);
+			if (!$this->replaceInitialPassword($row, $new)) return null;
+		}
+		return $this->identity($row);
 	}
 
 	/** Read the one native account, leaving algorithm dispatch to the password owner. */
@@ -153,15 +276,12 @@ class Base3SystemAuth extends AbstractAuth implements ICheck {
 		return $this->database->affectedRows() === 1;
 	}
 
-	private function isProtectedLoginPost(): bool {
-		$expected = $_SESSION['base3_login_csrf'] ?? null;
-		$provided = $_POST['login_csrf'] ?? null;
-		return session_status() === PHP_SESSION_ACTIVE && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
-			&& isset($_POST['login']) && is_string($expected) && strlen($expected) === 64 && is_string($provided) && hash_equals($expected, $provided);
-	}
-
 	public function logout() {
-		if ($this->guard !== null && $this->isProtectedLoginPost()) unset($_SESSION['authentication'], $_SESSION['base3_login_initial_password']);
+		if ($this->guard === null) return;
+		InteractiveLoginSession::clearIdentityForPost();
+		if (isset($_POST['logout']) && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && InteractiveLoginSession::hasValidCsrf()) {
+			InteractiveLoginSession::discard(fn(#[\SensitiveParameter] array $input) => $this->authenticateCredentials($input, 'local', false));
+		}
 	}
 
 	// Implementation of ICheck
